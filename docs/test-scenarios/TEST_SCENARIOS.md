@@ -2053,3 +2053,33 @@ does nothing until "Email me" is connected). Today's header shows "email ✓".
 **Edge cases**: a revoked grant marks the email ✗ on Today and Sources asks for a reconnect. With texting off the
 email alone shows "Sent 8:00 via email ✓ · texting off". A brief that arrives after catch-up sends no email.
 **Platforms**: server + web. Not checked in Gmail; not deployed.
+
+## 2026-11-27 — Settings: one Gmail card for reading and "Email me"
+
+**Why:** Settings → Email & photos showed Gmail reading and "Email me" as two unlabelled cards, which read like the
+same connection twice. They are two separate Google permissions on purpose (reading passes strangers' email through
+the model and can't send; "Email me" can only send to your own address and can't read), so they now sit in one
+"Gmail" card with two labelled halves, each with its own Connect / Disconnect. The "Email me" copy now names the daily
+brief (#99) as well as the weekly event picks. Web only; no API or permission change.
+
+### Scenario A — Automated (Claude verified)
+1. `npm run typecheck && npx vitest run && npm run lint:pii` from the repo root (2115 tests, 1056 files clean).
+2. `packages/web/test/tickets.test.ts`: the `?gmailsend=connected` notice names the daily brief and the weekly picks;
+   the scope error still asks for "Send email on your behalf".
+3. Scratch server (empty data dir, dev auth bypass, fake Google client, no delivery reachable), desktop and 375 px:
+   nothing connected → one Gmail card with "Connect Gmail" and "Connect “Email me”" boxes; fake tokens seeded →
+   "Connected since today · first check within 30 minutes" with See tickets / Disconnect, and "Sends to … since
+   today" with Send a test email / Disconnect; `?gmailsend=connected` shows its notice inside the Email me half; the
+   two Disconnect dialogs read "Stop reading your email?" and "Stop emailing you?". Scratch data deleted.
+
+### Scenario B — Owner, after deploy
+1. yeackbot.com → Settings → Email & photos. **Expected**: one "Gmail" card ("Two separate permissions: reading can't
+   send, and sending can't read."), with "Read ticket emails and newsletters" and "Email me" halves, then the Google
+   Photos card.
+2. Email me → Send a test email. **Expected**: "Test email sent to <you>." and the email in your inbox.
+3. Open each Disconnect and Cancel. **Expected**: reading's dialog says "Email me" is kept; Email me's says the brief
+   and picks come by text only and reading is kept. Nothing is disconnected.
+
+**Edge cases**: either half can be connected alone (each shows its own Connect box); a revoked grant shows that
+half's Reconnect box only; the Google Photos card is unchanged.
+**Platforms**: web (desktop + phone widths checked on a scratch server). Not deployed.

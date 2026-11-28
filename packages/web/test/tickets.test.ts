@@ -165,6 +165,11 @@ describe('Settings → Email & photos', () => {
     expect(productOutcome('gmail', '')).toBeNull();
     expect(productOutcome('gmail', 'connected')).toMatchObject({ tone: 'ok', text: expect.stringContaining('Gmail connected') });
     expect(productOutcome('gphotos', 'connected')).toMatchObject({ tone: 'ok', text: expect.stringContaining('Google Photos connected') });
+    // "Email me" carries the daily brief too (#99), not only the weekly picks.
+    expect(productOutcome('gmailsend', 'connected')?.text).toBe(
+      'Email connected. Your daily brief and weekly event picks will come to your inbox. Send a test below to see one.',
+    );
+    expect(productOutcome('gmailsend', 'scope')?.text).toMatch(/Send email on your behalf/);
     expect(productOutcome('gphotos', 'denied')).toEqual({ tone: 'bad', text: 'Google Photos access was declined, so nothing was connected.' });
     expect(productOutcome('gmail', 'scope')?.text).toMatch(/read access to your email/);
     expect(productOutcome('gmail', 'expired')?.tone).toBe('bad');

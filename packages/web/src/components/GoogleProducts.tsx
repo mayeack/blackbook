@@ -1,12 +1,13 @@
 /**
- * Settings → Email & photos: the Gmail (ticket emails, event newsletters), "Email me" (the weekly event picks to his own
- * inbox) and Google Photos (contact screenshots) connections. Each is its own Google consent
- * (/api/v1/google/connect?product=gmail|gmail_send|photos), so the callback lands here with ?gmail=…, ?gmailsend=… or
- * ?gphotos=…. Reading is read-only (mail is never labelled or deleted, and Photos only ever hands over the pictures the
- * owner picks); "Email me" can only send to the connected address itself. Disconnecting one keeps the others (Google's
- * revoke would drop them all, so the server revokes only when nothing else is connected).
+ * Settings → Email & photos: one Gmail card with its two connections, reading (ticket emails, event newsletters) and
+ * "Email me" (the daily brief and the weekly event picks to his own inbox), then Google Photos (contact screenshots).
+ * Each is its own Google consent (/api/v1/google/connect?product=gmail|gmail_send|photos), so the callback lands here
+ * with ?gmail=…, ?gmailsend=… or ?gphotos=…. Reading is read-only (mail is never labelled or deleted, and Photos only
+ * ever hands over the pictures the owner picks); "Email me" can only send to the connected address itself, and can't
+ * read. Disconnecting one keeps the others (Google's revoke would drop them all, so the server revokes only when
+ * nothing else is connected).
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
 import type { EventPicksEmailStatus, GmailStatus, GphotosStatus } from '@yb/shared';
@@ -132,9 +133,9 @@ function GmailConnected({ s }: { s: GmailStatus }) {
           See tickets
         </Link>
         <DisconnectButton
-          label="Disconnect Gmail"
-          title="Disconnect Gmail?"
-          body="yeackbot stops reading your email. Your other Google connections (Calendar, Photos) are kept. You can connect again any time."
+          label="Disconnect"
+          title="Stop reading your email?"
+          body="yeackbot stops reading your email. “Email me” and your other Google connections (Calendar, Photos) are kept. You can connect again any time."
           deleteLabel="Also delete the ticket emails and events yeackbot recorded (get-togethers built from them are retired overnight)"
           busy={disconnect.isPending}
           onDisconnect={(deleteData, done) =>
@@ -143,7 +144,7 @@ function GmailConnected({ s }: { s: GmailStatus }) {
               {
                 onSuccess: () => {
                   done();
-                  toast(deleteData ? 'Gmail disconnected and its ticket records deleted.' : 'Gmail disconnected.');
+                  toast(deleteData ? 'Gmail reading disconnected and its ticket records deleted.' : 'Gmail reading disconnected.');
                 },
                 onError: (e) => toast(e.message, 'error'),
               },
@@ -155,12 +156,12 @@ function GmailConnected({ s }: { s: GmailStatus }) {
   );
 }
 
-/** Settings → Gmail: the callback outcome, then Connect (or Reconnect) or what the ticket source has found. */
-export function GmailPanel() {
+/** The Gmail card's reading half: the callback outcome, then Connect (or Reconnect) or what the ticket source has found. */
+function GmailRead() {
   const g = useGmailStatus();
   const fix = g.data ? googleProductFix('gmail', g.data) : null;
   return (
-    <div className="card google-panel">
+    <>
       <Outcome product="gmail" />
       {g.isPending ? (
         <p className="caption">Loading…</p>
@@ -171,7 +172,7 @@ export function GmailPanel() {
       ) : (
         <GmailConnected s={g.data} />
       )}
-    </div>
+    </>
   );
 }
 
@@ -188,7 +189,7 @@ function EmailConnected({ s }: { s: EventPicksEmailStatus }) {
         {s.lastSentAt != null ? ` · last email ${relativeDay(s.lastSentAt)}` : ''}
       </p>
       <p className="caption" style={{ margin: 0 }}>
-        Your weekly event picks arrive here (Settings → Agent → Event picks sets the day and time). yeackbot can only email this address.
+        Settings → Digest sets when the brief goes, and Settings → Agent → Event picks the day and time of the picks.
       </p>
       {s.problem && (
         <p className="error-text" role="status" style={{ margin: 0 }}>
@@ -224,24 +225,24 @@ function EmailConnected({ s }: { s: EventPicksEmailStatus }) {
           disconnect.mutate(undefined, {
             onSuccess: () => {
               setConfirm(false);
-              toast('Email disconnected. Event picks will come by text.');
+              toast('“Email me” disconnected. Your brief and event picks come by text.');
             },
             onError: (e) => toast(e.message, 'error'),
           })
         }
       >
-        <p>Your weekly event picks will come by text instead. Your other Google connections are kept.</p>
+        <p>Your daily brief and weekly event picks will come by text only. Reading your email and your other Google connections are kept.</p>
       </ConfirmDialog>
     </div>
   );
 }
 
-/** Settings → "Email me": the callback outcome, then Connect (or Reconnect) or where the picks are emailed. */
-export function EmailPanel() {
+/** The Gmail card's sending half: the callback outcome, then Connect (or Reconnect) or where the emails go. */
+function EmailMe() {
   const g = useEmailStatus();
   const s = g.data;
   return (
-    <div className="card google-panel">
+    <>
       <Outcome product="gmailsend" />
       {g.isPending ? (
         <p className="caption">Loading…</p>
@@ -249,16 +250,16 @@ export function EmailPanel() {
         <p className="caption">Email status isn’t available right now.</p>
       ) : !s.configured ? (
         <div className="fix-box" role="note">
-          <strong>Email me</strong>
+          <strong>Connect “Email me”</strong>
           <p>Set up the Google OAuth client on the server first (the same one Calendar uses).</p>
         </div>
       ) : !s.connected || s.needsReconnect ? (
         <div className="fix-box" role="note">
-          <strong>{s.needsReconnect ? 'Reconnect “Email me”' : 'Email me'}</strong>
+          <strong>{s.needsReconnect ? 'Reconnect “Email me”' : 'Connect “Email me”'}</strong>
           <p>
             {s.needsReconnect
-              ? 'Google stopped letting yeackbot send your weekly event picks. Connect again to keep getting them by email.'
-              : 'Get your weekly event picks by email on Sunday evenings. yeackbot asks Google for permission to send email as you, and only ever emails you.'}
+              ? 'Google stopped letting yeackbot email you. Connect again to keep getting your brief and event picks by email.'
+              : 'yeackbot asks Google for permission to send email as you, and only ever emails you. Google shows an “unverified app” screen once.'}
           </p>
           {s.secretsAvailable ? (
             // A full navigation: the server redirects to Google's consent screen.
@@ -272,6 +273,42 @@ export function EmailPanel() {
       ) : (
         <EmailConnected s={s} />
       )}
+    </>
+  );
+}
+
+/** One half of the Gmail card: what that permission does, then its state. */
+function GmailPart({ title, what, children }: { title: string; what: string; children: ReactNode }) {
+  return (
+    <section className="gmail-part" aria-label={title}>
+      <div>
+        <h4 className="gmail-part-title">{title}</h4>
+        <p className="caption" style={{ margin: 0 }}>
+          {what}
+        </p>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/**
+ * Settings → Gmail: one card, two separate Google permissions. Reading can't send and "Email me" can't read (the read
+ * side passes strangers' email through the model, so it never holds a send grant); each connects and disconnects alone.
+ */
+export function GmailCard() {
+  return (
+    <div className="card google-panel">
+      <h3>Gmail</h3>
+      <p className="caption" style={{ margin: 0 }}>
+        Two separate permissions: reading can’t send, and sending can’t read.
+      </p>
+      <GmailPart title="Read ticket emails and newsletters" what="Read-only: yeackbot never sends, deletes or labels mail with this.">
+        <GmailRead />
+      </GmailPart>
+      <GmailPart title="Email me" what="Your daily brief and weekly event picks, from your Gmail to you only.">
+        <EmailMe />
+      </GmailPart>
     </div>
   );
 }
