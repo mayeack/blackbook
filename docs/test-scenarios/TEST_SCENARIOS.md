@@ -1921,6 +1921,30 @@ they stay on Sources only.
 Google Calendar / Gmail / Google Photos" in red; the Mac helper being down shows iMessage, Contacts and calls rows.
 **Platforms**: web only (no server change). Not deployed.
 
+## 2026-10-28 — "Follow up after last night" and "a year ago today" need a stated follow-up
+
+What changed: the past-event rule from 2026-10-25 now covers two more items. "Follow up with X" the morning after an
+event names only people with a documented intent to follow up: an open promise to send / call / intro / reply / do a
+favor, or a reminder the owner set by text, made from 2 days before the event on. Nobody qualifies → no item. "A year
+ago today" memories name only people with such a promise made around that day and still open, so in practice they
+rarely appear. (Live: 1 follow-up item and 0 memories were delivered in the 30 days before.)
+
+### Scenario A — Automated
+1. `npm run typecheck && npx vitest run && npm run lint:pii` from the repo root: 2091 tests pass (with #83, #87, #88, #89, #91 and #93 merged).
+2. `test/intel/events.test.ts` "event_followup" (nothing without intent; a meet plan, an old promise and a kept one
+   don't count; with promises: new → quiet → host order, a regular stays out), `test/pipeline/suggestions/
+   generators.test.ts` memory generator, `test/intel/stage.test.ts`, `test/pipeline/selfExclusion.test.ts`.
+
+### Scenario B — Live (owner, after deploy)
+1. The morning after a party where nothing was promised: **Expected**: no "Follow up with …" item in the brief.
+2. At a party, text `yb remind me to thank <host> tomorrow` (or promise someone the photos in a text). The next
+   morning: **Expected**: a "Follow up with <host>" item (and the reminder itself when due).
+3. **Expected**: no "A year ago today" item unless something promised that day is still open.
+
+**Edge cases**: a promise made 12 days before the event doesn't count; a promise already marked done doesn't count;
+records of the owner never appear even with a promise.
+**Platforms**: server only. Not deployed.
+
 ## 2026-10-28 — Today: done and skipped cards leave the brief
 
 On yeackbot.com/today, a brief card marked Done, Skip or Wrong… no longer stays in the list with a "Done" / "Skipped"
@@ -1964,6 +1988,39 @@ today ✓".
 them in order, nothing doubled.
 **Platforms**: web (desktop + phone widths checked) and the server list route.
 
+## 2026-10-28 — Network map: people only, and every person a separate dot
+
+**Why:** the map showed venues and party brands as people (a gallery that hosted twenty Partiful parties was one of
+the biggest hubs), and the busy party clusters were one overlapping blob. Records named like a venue, brand or
+promoter (identity/nonPerson.ts) are left off the map. The layout now runs ForceAtlas2 in LinLog mode (friend groups
+stay apart), and its last step pushes apart any two dots closer than their size plus 3 px at the fit zoom.
+
+### Scenario A — Automated (Claude verified)
+1. `npm run typecheck && npx vitest run && npm run lint:pii` from the repo root: 2019 tests pass.
+2. `test/identity/nonPerson.test.ts` (strong words anywhere; weak words and emoji-only names only for
+   Partiful/Instagram-only records; handles, first names that are words and phone numbers stay people),
+   `test/routes/network-circles.test.ts` (a venue linked to two people is not a node and has no edges),
+   `packages/web/test/network-logic.test.ts` (LinLog on; a piled-up cluster ends ≥ 3 px apart, deterministic; the
+   last chunk leaves no overlaps for a ≥ 600 px canvas).
+3. On a copy of the live database (1 year, default strength): 330 → 312 people, 1,033 → 956 connections; 21 of ~2,700
+   visible records read as organizations (galleries, hotels, clubs, an LLC, a tequila brand…). At 760×760 px, people
+   overlapping another dot went from 219 of 312 to 0; median gap to the nearest dot 10.7 → 23.4 px.
+
+### Scenario B — Map (owner, after deploy)
+1. yeackbot.com/network. **Expected**: no galleries, hotels, clubs, "… Presents", "… Events LLC" or brand dots;
+   search for one finds nothing. The people count in the header is a bit lower than before.
+2. Look at the two big party clusters. **Expected**: separate dots you can tap one by one; friend groups sit apart
+   instead of one blob.
+3. Switch 90 days / 1 year / All time and tap ⤢. **Expected**: the map re-settles in about a second, still no
+   overlapping dots.
+4. On a phone, open the map and pinch in a little. **Expected**: same overall shape as on desktop; dots separate after
+   a light zoom (at full zoom-out a phone is too small for ~300 separate dots).
+
+**Edge cases**: a contact saved in Contacts, Messages or WhatsApp is only dropped for a strong word ("Hotel", "LLC"),
+never for "Beach" or "Music"; promoters or party series with person-like names (one word in capitals, two plain words)
+still show (name rules can't tell them from people); the People list and person pages are unchanged.
+**Platforms**: server + web. Not deployed.
+
 ## 2026-10-30 — The daily brief by email too
 
 Each morning at the brief time, the whole brief also goes to your own Gmail, from your address to the same address
@@ -1975,7 +2032,7 @@ pause and catch-up like the text. Settings → Digest has the new toggle "Email 
 does nothing until "Email me" is connected). Today's header shows "email ✓".
 
 ### Scenario A — Automated (Claude verified)
-1. `npm run typecheck && npx vitest run && npm run lint:pii` from the repo root (2106 tests, 1054 files clean).
+1. `npm run typecheck && npx vitest run && npm run lint:pii` from the repo root (2115 tests, 1056 files clean).
 2. `packages/server/test/delivery/send.test.ts` "the brief by email": the email goes once at digest.time beside the
    text with the same lines; texting off; not connected, then connected before catch-up; digest.email off; 5xx
    retried, revoked grant final; a crash mid-call never sends twice; quiet hours, pause and catch-up; someone hidden
