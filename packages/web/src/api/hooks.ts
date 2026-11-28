@@ -324,7 +324,7 @@ export function useGmailDisconnect() {
   });
 }
 
-/** "Email me" (the weekly picks by email): connected?, the address it sends to, the last email. */
+/** "Email me" (the brief and the weekly picks by email): connected?, the address it sends to, the last email. */
 export const useEmailStatus = () =>
   useQuery({
     queryKey: keys.eventPicksEmail,
@@ -343,7 +343,7 @@ export function useEmailTest() {
   });
 }
 
-/** Disconnects "Email me" (the picks go back to texts). */
+/** Disconnects "Email me" (the brief and the picks come by text only). */
 export function useEmailDisconnect() {
   const qc = useQueryClient();
   return useMutation({

@@ -1,7 +1,7 @@
 /**
- * Settings → Email & photos: wording for the Gmail, "Email me" and Google Photos panels (routes/gmail.ts,
- * routes/eventPicks.ts, routes/gphotos.ts; shapes in @yb/shared api/tickets.ts and api/eventPicks.ts). Each product is
- * its own Google consent: /google/callback lands on /settings?gmail=<outcome>, ?gmailsend=<outcome> or
+ * Settings → Email & photos: wording for the Gmail card (reading, "Email me") and the Google Photos panel
+ * (routes/gmail.ts, routes/eventPicks.ts, routes/gphotos.ts; shapes in @yb/shared api/tickets.ts and api/eventPicks.ts).
+ * Each product is its own Google consent: /google/callback lands on /settings?gmail=<outcome>, ?gmailsend=<outcome> or
  * ?gphotos=<outcome>. Pure helpers, unit-tested.
  */
 import type { EventPicksEmailStatus, GmailStatus, GphotosSessionView, GphotosStatus, SourceHealthView } from '@yb/shared';
@@ -14,7 +14,7 @@ const NAMES: Record<GoogleProductKey, string> = { gmail: 'Gmail', gmailsend: 'Em
 
 const CONNECTED: Record<GoogleProductKey, string> = {
   gmail: 'Gmail connected. yeackbot looks for ticket emails within 30 minutes, then works back through the last three years.',
-  gmailsend: 'Email connected. Your weekly event picks will come to your inbox. Send a test below to see one.',
+  gmailsend: 'Email connected. Your daily brief and weekly event picks will come to your inbox. Send a test below to see one.',
   gphotos: 'Google Photos connected. Pick your contact screenshots below; yeackbot only ever sees the photos you pick.',
 };
 
