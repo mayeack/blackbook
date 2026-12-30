@@ -13,6 +13,7 @@ import { TICKET_SYSTEM, TicketEmail } from '../../src/adapters/gmail/prompt';
 import { ASK_SYSTEM_PROMPT } from '../../src/ask/prompt';
 import { ASK_TOOL_DEFS } from '../../src/ask/tools';
 import { INTENT_SYSTEM } from '../../src/commands/intent';
+import { CHECK_SYSTEM } from '../../src/pipeline/suggestions/relevance';
 import { DRAFT_SYSTEM } from '../../src/commands/draft';
 import { COMPOSER_SYSTEM } from '../../src/delivery/llmComposer';
 import { CONSOLIDATION_SYSTEM, KNOWLEDGE_SYSTEM, OBLIGATIONS_SYSTEM } from '../../src/extraction/prompt';
@@ -64,6 +65,7 @@ describe('route table defaults', () => {
       'intent',
       'circle_name',
       'adjudicate',
+      'suggestion_check',
       'digest_compose',
       'draft_openers',
       'ask_web',
@@ -186,7 +188,7 @@ describe('request shape per route', () => {
       expect(JSON.stringify(a)).toBe(JSON.stringify(b));
     }
     expect(outputFormat(Out)).toBe(outputFormat(Out)); // memoized: one schema object per zod schema
-    const systems = { KNOWLEDGE_SYSTEM, OBLIGATIONS_SYSTEM, CONSOLIDATION_SYSTEM, TIEBREAK_SYSTEM, INTENT_SYSTEM, DRAFT_SYSTEM, COMPOSER_SYSTEM, ADJUDICATION_SYSTEM, ASK_SYSTEM_PROMPT, NAMING_SYSTEM, TICKET_SYSTEM };
+    const systems = { KNOWLEDGE_SYSTEM, OBLIGATIONS_SYSTEM, CONSOLIDATION_SYSTEM, TIEBREAK_SYSTEM, INTENT_SYSTEM, DRAFT_SYSTEM, COMPOSER_SYSTEM, ADJUDICATION_SYSTEM, ASK_SYSTEM_PROMPT, NAMING_SYSTEM, TICKET_SYSTEM, CHECK_SYSTEM };
     for (const [name, sys] of Object.entries(systems)) {
       // Fixed few-shot dates in the extraction examples are literals; nothing else may look volatile.
       const markers = volatileMarkers(sys).filter((m) => !((name === 'KNOWLEDGE_SYSTEM' || name === 'OBLIGATIONS_SYSTEM') && m === 'iso_timestamp'));

@@ -128,7 +128,7 @@ export const commitmentGenerator: CandidateGenerator = {
       if (!mine && !(r.is_priority === 1 || (r.tie_strength ?? 0) >= 60)) continue;
       const base = clamp01((0.6 + (mine ? 0.4 : 0)) * (mine ? 1 : 0.5));
       const expiresAt = dueAt === null ? null : dueAt + LAPSE_MS;
-      if (expiresAt !== null && expiresAt <= ctx.now) continue; // lapsed: the obligations pass asks "did this happen?"
+      if (expiresAt !== null && expiresAt <= ctx.now) continue; // lapsed: never brought up again
       out.push({
         kind: 'commitment_due',
         personIds: [r.person_id],

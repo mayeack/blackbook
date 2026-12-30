@@ -5,8 +5,9 @@
  *
  * Flow (nightly, after ties/graph/obligations/intel): every registered CandidateGenerator emits Candidates →
  * the suggestions stage upserts them into `suggestions` (dedupe_key = `${kind}:${subjectKey}`, status
- * 'candidate'), applies cooldowns/mutes → the Ranker picks the digest (forced time-critical items, greedy by
- * score, ≤2 per kind, cap 3–5, maybe one 🎲 wildcard) → compose/delivery. Feedback (web, iMessage commands,
+ * 'candidate'), applies cooldowns/mutes → the relevance check drops what isn't still open, ahead and important
+ * (relevance.ts) → the Ranker picks the digest (forced time-critical items, greedy by score, ≤2 per kind, at most
+ * 3–5, maybe one 🎲 wildcard) → compose/delivery. Feedback (web, iMessage commands,
  * implicit "acted" detection) becomes Rewards that update the Beta arms in learner_arms.
  *
  * Generators are pure readers: they never write; the suggestions stage owns the `suggestions` table.
@@ -127,8 +128,8 @@ export const SELECTION = {
   /** ×0.6 when the kind already appears twice. */
   sameKindPenalty: 0.6,
   floor: 0.25,
-  /** If fewer than 3 clear the floor. */
-  relaxedFloor: 0.15,
+  /** ×1.5 (and no floor) for an item the relevance check called high importance: what matters outranks luck. */
+  importantFactor: 1.5,
   /** fatigue_p = 0.5 if the person appeared in any digest in the last 3 days. */
   fatigueFactor: 0.5,
   fatigueDays: 3,
@@ -230,6 +231,12 @@ export interface LearnedFactors {
   wildcard: number;
 }
 
+/**
+ * Items somebody may be waiting on: the relevance check reads them before anything that rests on silence or a shared
+ * interest, and the ranker never folds one into an item that is mainly about someone else.
+ */
+export const WAITING_KINDS: ReadonlySet<SuggestionKind> = new Set<SuggestionKind>(['reply_debt', 'commitment_due', 'event_followup']);
+
 export interface ScoredCandidate extends Candidate {
   /** suggestions.id once stored */
   suggestionId: string;
@@ -237,6 +244,8 @@ export interface ScoredCandidate extends Candidate {
   factors: LearnedFactors;
   isWildcard: boolean;
   wildcardGenerator: WildcardGenerator | null;
+  /** The relevance check called it high importance: exempt from the score floor. */
+  important?: boolean;
 }
 
 export interface RankContext extends GeneratorContext {

@@ -11,8 +11,11 @@
  *   4. score = base × w_kind × θ_kind × θ_bucket × θ_person (× θ_wild) × (1 + 0.3·priority) × (1 + 0.3·party) × fatigue
  *      (×0.5 if the person was in a digest in the last 3 days), with one seeded Thompson sample per arm; party = a
  *      pre-event / follow-up / party-invite / intro item about someone in the Party invites circle (set by text);
- *   5. the ranker picks (forced, greedy + diversity, floor/relax, adaptive cap 3–5, maybe one wildcard);
- *   6. today's digest row (status 'composing', rng_seed, item_cap) + digest_items, the picked rows 'selected'
+ *   5. the relevance check (relevance.ts; the job always runs it): best score first, each item is kept only if
+ *      something is still open, it isn't about something already over, and it matters; dates ahead pass as they are;
+ *   6. the ranker picks from what is left (forced, greedy + diversity, floor, at most 3–5, maybe one wildcard): no
+ *      padding, so a morning can have one item or none;
+ *   7. today's digest row (status 'composing', rng_seed, item_cap) + digest_items, the picked rows 'selected'
  *      with their factors, and the showing cooldowns — all in one transaction; compose writes the copy later.
  * One ranking per local day (a rerun the same day is a no-op). The event loop gets a turn between generators.
  * Nothing here sends anything, and nothing here writes a journaled table.
@@ -22,6 +25,7 @@ import type { DB } from '../../db/connection';
 import { tx } from '../../db/tx';
 import { selfPeople } from '../../identity/self';
 import { finishRun, startRun } from '../../journal/runs';
+import type { Egress, LlmClient } from '../../llm/types';
 import { nullLogger, errorFields, type Logger } from '../../ops/logger';
 import { settingsSnapshot, type SettingsSnapshot } from '../../settings/registry';
 import { preferredPeople } from '../circles/preferences';
@@ -29,6 +33,7 @@ import { adaptiveCap, armsFor, ArmSampler, personState, sampleFactors, snapshotA
 import { PeopleCache } from './people';
 import { rankDetailed, type DetailedRankResult } from './ranker';
 import { allGenerators, allWildcardSources } from './registry';
+import { createRelevanceChecker, storedCheck, type RelevanceVerdict } from './relevance';
 import { newSeed, stream } from './rng';
 import {
   blockingScopes,
@@ -48,6 +53,7 @@ import {
   PARTY_BOOST_KINDS,
   SELECTION,
   suggestionDedupeKey,
+  WAITING_KINDS,
   type Candidate,
   type CandidateGenerator,
   type GeneratorContext,
@@ -73,6 +79,11 @@ export interface StageOptions {
   wildcardSources?: WildcardSource[];
   /** Replaces the default ranker (tests). */
   ranker?: Ranker;
+  /**
+   * Turns the relevance check on (the job always does): with the model when `llm` and `egress` are there and there is
+   * budget, else by its strict rules. Absent = every eligible item is ranked (tests of scoring and ranking).
+   */
+  relevance?: { llm?: LlmClient | null; egress?: Egress | null };
 }
 
 export interface StageResult {
@@ -92,7 +103,7 @@ interface Scored extends ScoredCandidate {
   factorDetails: ScoredFactors;
   /** What an outcome of this item trains. */
   arms: ArmRef[];
-  adjustments: { fatigue: boolean; priority: boolean; party: boolean; deprioritized: boolean; weight: number };
+  adjustments: { fatigue: boolean; priority: boolean; party: boolean; deprioritized: boolean; important?: boolean; weight: number };
   stored: boolean;
 }
 
@@ -337,17 +348,73 @@ export async function runSuggestionsStage(db: DB, o: StageOptions = {}): Promise
     for (const w of wild) if (!eligible(w.c)) scored.push(score(w.id, w.c, w.g, w.stored));
     stats.eligible = scored.filter((s) => !s.isWildcard).length;
 
-    // 5. rank
+    // 5. relevance: what is still open, not over, and matters
     const cap = adaptiveCap(db, settings, now, timeZone).cap;
     const wildcardYesterday = hadWildcard(db, addDays(today, -1));
+    const verdicts = new Map<string, RelevanceVerdict>();
+    let ranking = scored;
+    if (o.relevance) {
+      const checker = createRelevanceChecker({ db, now, ...o.relevance, runId, log, ...(o.signal ? { signal: o.signal } : {}) });
+      const priorOf = new Map(rows.map((r) => [r.id, storedCheck(r.rank_details)]));
+      const waiting = (s: Scored): number => (WAITING_KINDS.has(s.kind) ? 1 : 0);
+      const best = [...scored].sort((a, b) => waiting(b) - waiting(a) || b.score - a.score || (a.suggestionId < b.suggestionId ? -1 : 1));
+      ranking = [];
+      // Enough to choose from: what the brief can hold plus two for `more`, counting ≤ maxPerKind of a kind.
+      const target = cap + 2;
+      const kindKept = new Map<SuggestionKind, number>();
+      const enough = () => [...kindKept.values()].reduce((n, k) => n + Math.min(k, SELECTION.maxPerKind), 0) >= target;
+      for (const s of best) {
+        if (s.isWildcard) continue;
+        if (checker.exempt(s)) {
+          ranking.push(s);
+          continue;
+        }
+        const resting = checker.resting(s, priorOf.get(s.suggestionId) ?? null);
+        if (resting) {
+          verdicts.set(s.suggestionId, resting);
+          bump('check_resting');
+          continue;
+        }
+        if (enough() || !checker.more(s.kind)) {
+          // Nobody read it this morning, so nobody is shown it (`more` included).
+          verdicts.set(s.suggestionId, { keep: false, by: 'none', importance: null, when: null, why: null, step: null, at: now, lastMsg: null, restUntil: null });
+          bump('check_not_reached');
+          continue;
+        }
+        const v = await checker.check(s, s.suggestionId);
+        if (aborted()) return finishAborted();
+        verdicts.set(s.suggestionId, v);
+        bump(`check_${v.by}_${v.keep ? 'kept' : 'dropped'}`);
+        if (!v.keep) continue;
+        kindKept.set(s.kind, (kindKept.get(s.kind) ?? 0) + 1);
+        ranking.push(
+          v.importance === 'high' ? { ...s, score: s.score * SELECTION.importantFactor, important: true, adjustments: { ...s.adjustments, important: true } } : s,
+        );
+      }
+      // 🎲: one per source gets asked about; a surprise has to be worth it too.
+      const asked = new Set<WildcardGenerator>();
+      for (const s of wildcardYesterday || settings['learner.wildcard_epsilon'] <= 0 ? [] : best) {
+        if (!s.isWildcard || !s.wildcardGenerator || asked.has(s.wildcardGenerator) || !checker.more(s.kind)) continue;
+        asked.add(s.wildcardGenerator);
+        const v = await checker.check(s, s.suggestionId);
+        if (aborted()) return finishAborted();
+        bump(`check_wild_${v.keep ? 'kept' : 'dropped'}`);
+        if (!v.keep) continue;
+        if (!s.stored) verdicts.set(s.suggestionId, v);
+        ranking.push(s);
+      }
+    }
+
+    // 6. rank
     const rankCtx = { ...ctx, rng: stream(seed, 1), seed, cap, wildcardYesterday };
     const ranked: DetailedRankResult = o.ranker
-      ? { ...rankDetailed([], { ...rankCtx, rng: () => 1 }), ...o.ranker.rank(scored, rankCtx) }
-      : rankDetailed(scored, rankCtx);
+      ? { ...rankDetailed([], { ...rankCtx, rng: () => 1 }), ...o.ranker.rank(ranking, rankCtx) }
+      : rankDetailed(ranking, rankCtx);
     if (aborted()) return finishAborted();
 
-    // 6. write
-    const byId = new Map(scored.map((s) => [s.suggestionId, s]));
+    // 7. write
+    const byId = new Map(ranking.map((s) => [s.suggestionId, s]));
+    const finalScore = new Map(ranking.filter((s) => !s.isWildcard).map((s) => [s.suggestionId, s.score]));
     const written = tx(db, () => {
       db.prepare(
         `INSERT INTO digests (id, local_date, run_id, status, rng_seed, item_cap) VALUES (?, ?, ?, 'composing', ?, ?)
@@ -359,7 +426,13 @@ export async function runSuggestionsStage(db: DB, o: StageOptions = {}): Promise
 
       // scores of everything considered (for the history list), then the picks
       const upd = db.prepare('UPDATE suggestions SET score = ?, learned_factors = ?, updated_at = ? WHERE id = ?');
-      for (const s of scored) if (s.stored && !s.isWildcard) upd.run(s.score, factorsJson(s), now, s.suggestionId);
+      const checkStmt = db.prepare(`UPDATE suggestions SET rank_details = json_set(coalesce(rank_details, '{}'), '$.check', json(?)) WHERE id = ?`);
+      for (const s of scored) {
+        if (!s.stored || s.isWildcard) continue;
+        upd.run(finalScore.get(s.suggestionId) ?? s.score, factorsJson(s), now, s.suggestionId);
+        const v = verdicts.get(s.suggestionId);
+        if (v) checkStmt.run(JSON.stringify(v), s.suggestionId);
+      }
 
       const pickStmt = db.prepare(
         `UPDATE suggestions SET status = 'selected', score = ?, base_score = ?, learned_factors = ?, rank_details = ?, selected_at = ?,
@@ -381,13 +454,14 @@ export async function runSuggestionsStage(db: DB, o: StageOptions = {}): Promise
           ordinal: idx + 1,
           forced: d?.forced ?? false,
           penalized: d?.penalized ?? false,
-          relaxedFloor: d?.relaxedFloor ?? false,
           merged: d?.merged ?? [],
           fatigue: s.adjustments.fatigue,
           priority: s.adjustments.priority,
           party: s.adjustments.party,
           deprioritized: s.adjustments.deprioritized,
+          important: s.adjustments.important ?? false,
           weight: s.adjustments.weight,
+          ...(verdicts.has(s.suggestionId) ? { check: verdicts.get(s.suggestionId) } : {}),
           cap,
           seed,
           learnerEnabled: settings['learner.enabled'],

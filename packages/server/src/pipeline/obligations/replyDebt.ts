@@ -104,6 +104,14 @@ export function debtPriority(d: { urgency: string | null; asked_at: number }, ti
   return urg * (0.3 + (0.7 * t) / 100 + 0.3 * (isPriority ? 1 : 0)) * ageW;
 }
 
+/**
+ * Whether an open debt may be brought up as something to do (the brief, Today's preview): not banter the classifier
+ * already called low urgency, nor a question left so long that answering it now is beside the point. The person page
+ * and the full list keep every open one.
+ */
+export const worthSuggesting = (d: { urgency: string | null; asked_at: number }, now: number): boolean =>
+  d.urgency !== 'low' && now - d.asked_at <= REPLY_DEBT.staleAfterMs;
+
 export function latestVerdict(db: DB, conversationId: string): VerdictRow | null {
   return (
     (db

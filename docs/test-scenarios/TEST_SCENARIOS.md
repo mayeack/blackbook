@@ -2083,3 +2083,35 @@ brief (#99) as well as the weekly event picks. Web only; no API or permission ch
 **Edge cases**: either half can be connected alone (each shows its own Connect box); a revoked grant shows that
 half's Reconnect box only; the Google Photos card is unchanged.
 **Platforms**: web (desktop + phone widths checked on a scratch server). Not deployed.
+
+## 2026-12-30 — Suggestions are read before they are suggested (relevance check)
+
+**Why:** the owner's brief had a plan whose dates had passed and a check-in that rested on silence alone.
+"Just because I haven't responded to the last message, doesn't mean it is a good suggestion … make sure … that the
+conversation hasn't naturally ended … that suggestions are for things that need to be done for future occurences."
+Rules alone can't tell a finished chat from a waiting friend, so each candidate is now read (messages around it, all
+that was said since, tapbacks, shared calendar) and kept only if it is still open, not over, important, and has one
+concrete next step. The brief is no longer padded: 0–5 items. "Did it happen?" is gone everywhere.
+
+### Scenario A — Automated (Claude verified)
+1. `npm run typecheck && npx vitest run && npm run lint:pii` from the repo root (2143 tests, 1058 files clean).
+2. `test/pipeline/suggestions/relevance.test.ts`: each answer can veto; what the packet shows and leaves out (nothing
+   sent for sensitive items, excluded people or chats); the rules on a refusal, no key or no budget; a "no" rests until
+   a new message; an empty morning stays empty; check-ins capped at 8; 🎲 asked about too; the nightly job always checks.
+3. `ranker.test.ts` (no relaxed floor; a reply isn't folded into a trip), `obligations/loops.test.ts` (nothing lapsed is
+   asked about; a favor arranged together is over once its day is), `executor.test.ts` (`more` skips what was turned down).
+4. On a copy of the live DB (deleted after): 193 items delivered since October were judged as of their own morning.
+   34 stay: money owed, documents and introductions promised, bookings and dated plans that need an answer.
+   Banter, marketing texts, "hang soon", past parties and silence-only check-ins go. About $0.0002 per item.
+
+### Scenario B — Owner, after deploy
+1. Read the next few morning briefs. **Expected**: fewer items; each reply is a question whose answer matters to them;
+   no plan, party or trip that is over; no "quiet for N days" with nothing else behind it.
+2. On a slow day. **Expected**: one or two items, or no text at all (a one-line note every third empty day).
+3. yeackbot.com/today → an item → "Why this?". **Expected**: a "Why it made the cut" line saying what is still open.
+4. Text `more`. **Expected**: another item that passed, or "That's all I've got for now."
+5. Reply-worthy message you left unanswered (a friend asks which date you fly). **Expected**: it shows within a day.
+
+**Edge cases**: overdue money, documents and introductions still show, a missed due date doesn't end them; a reminder set
+by text always shows; with AI off, only recent confident questions, dated plans ahead and high-stakes promises show.
+**Platforms**: server only. Not deployed.

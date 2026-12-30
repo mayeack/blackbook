@@ -21,7 +21,7 @@ export const REPLY_DEBT = {
   llmSuppressMin: 0.7,
   /** Messages of the unanswered run that are scored (newest first). */
   maxRunMessages: 12,
-  /** Priority: age_w = min(1, age_h / 48); × 0.5 after 14 days. */
+  /** Priority: age_w = min(1, age_h / 48); × 0.5 after 14 days, when it stops being suggested too. */
   ageFullH: 48,
   staleAfterMs: 14 * DAY,
   staleFactor: 0.5,
@@ -41,8 +41,6 @@ export const COMMITMENT = {
   replyLaterMinMs: 2 * HOUR,
   /** Counted attendee confidence (PLAN "Calendar attendee inference": ≥ 0.75 is an attendee). */
   attendeeMin: 0.75,
-  /** "Did this happen?" is asked once, for commitments whose natural lapse time is this recent. */
-  lapseAskWindowMs: 7 * DAY,
   /** Open commitments due within this are surfaced as coming up. */
   upcomingMs: 24 * HOUR,
   /** Dedup of repeated extractions: token Jaccard of `what`. */

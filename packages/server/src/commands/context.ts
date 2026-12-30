@@ -308,7 +308,8 @@ const hasTable = (db: DB, name: string): boolean =>
 
 /**
  * Open suggestions not yet in this digest (for `more`), best first. Never a muted kind ("never suggest X"), a
- * muted or resting person, or a subject on cooldown (the suggestions stage's cooldown table, when present).
+ * muted or resting person, a subject on cooldown (the suggestions stage's cooldown table, when present), or one the
+ * relevance check turned down or didn't get to (rank_details.check): "nothing more" beats a weak item.
  */
 export function moreCandidates(db: DB, digestId: string, now: number, limit: number, mutedKinds: readonly string[] = []): Omit<ItemRow, 'ordinal'>[] {
   const cooldowns = hasTable(db, 'suggestion_cooldowns')
@@ -329,6 +330,7 @@ export function moreCandidates(db: DB, digestId: string, now: number, limit: num
          AND (s.expires_at IS NULL OR s.expires_at > @now)
          AND s.id NOT IN (SELECT suggestion_id FROM digest_items WHERE digest_id = @d)
          AND s.id NOT IN (SELECT suggestion_id FROM command_more_items WHERE digest_id = @d)
+         AND coalesce(json_extract(s.rank_details, '$.check.keep'), 1) = 1
          AND (s.person_id IS NULL OR EXISTS (SELECT 1 FROM person_visible pv
                WHERE pv.id = coalesce((SELECT canonical_id FROM person_canon WHERE person_id = s.person_id), s.person_id)))
        ORDER BY s.score DESC, s.created_at

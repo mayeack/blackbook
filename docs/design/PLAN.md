@@ -315,7 +315,7 @@ Spec: intelligence §3; this replaces `RelationshipScoreEngine`.
 |---|---|---|---|---|
 | `extract_steady` / `extract_historical` / `extract_consolidate` | batch | off | 4k / 8k / 4k | 1 h |
 | `adjudicate` (calendar attendees) | batch | off | 2k | 1 h |
-| `tiebreak`, `circle_name`, `draft_openers` | sync | off | 0.6k–1k | 5 min |
+| `tiebreak`, `circle_name`, `draft_openers`, `suggestion_check` | sync | off | 0.6k–1k | 5 min |
 | `intent`, `digest_compose` (sporadic / once a day) | sync | off | 1k / 3k | none (no marker) |
 | `ask_web`, `ask_imessage` (tool loop) | sync | adaptive | 4k / 2.5k | 5 min |
 | `eval_shadow` | sync | off | 8k | 5 min |
@@ -420,7 +420,9 @@ Ticket count ("4 tickets") caps how many unnamed companions are assumed.
 - Default cap 4 (max 5), at most 2 items of one kind.
 - Nothing is brought up about an event that is over (a past plan, "follow up after last night", "a year ago today")
   unless there is a documented intent to follow up: a reminder the owner set, or a promise to send / call / intro /
-  reply / do a favor (owner, 2026-10-25/28).
+  reply / do a favor (owner, 2026-10-25/28). A call or favor arranged together is a plan, not a promise.
+- Every reply, promise, follow-up, check-in, intro and 🎲 is read before it can be picked (relevance check, intelligence
+  §5; owner, 2026-12-28): still open, not over, important, one concrete thing to do. The brief is never padded.
 
 **Self-learning ranker** (new; `pipeline/learner.ts`), driven by what Michael requested:
 - **Arms**: one Beta(α, β) per `kind`, per `kind × tie-tier`, per `kind × circle` (backoff to the kind level when sparse), per **person**, and per wildcard generator.

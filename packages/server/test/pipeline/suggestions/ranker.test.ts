@@ -84,15 +84,27 @@ describe('ranker selection', () => {
     expect(r.merged).toBe(1);
   });
 
-  it('floor 0.25, relaxed to 0.15 when fewer than 3 clear it', () => {
-    const items = [sc('reply_debt', 0.5, ['a']), sc('fading', 0.2, ['b']), sc('cooling', 0.16, ['c']), sc('dormant', 0.1, ['d'])];
-    const r = rankDetailed(items, ctx({ cap: 5 }, 0));
-    expect(r.selected.map((s) => s.personIds[0])).toEqual(['a', 'b', 'c']);
-    expect(r.floorRelaxed).toBe(true);
-    expect(r.details.get(items[1]!.suggestionId)?.relaxedFloor).toBe(true);
-    const r2 = rankDetailed([sc('reply_debt', 0.5, ['a']), sc('fading', 0.4, ['b']), sc('cooling', 0.3, ['c']), sc('dormant', 0.2, ['d'])], ctx({ cap: 5 }, 0));
-    expect(r2.selected).toHaveLength(3);
-    expect(r2.floorRelaxed).toBe(false);
+  it('something they are waiting on is not folded into a trip or party they are only part of', () => {
+    const trip = sc('travel_overlap', 0.9, ['a', 'b']);
+    const reply = sc('reply_debt', 0.5, ['b']);
+    const promise = sc('commitment_due', 0.4, ['b']);
+    const quiet = sc('fading', 0.6, ['b']);
+    const r = rankDetailed([trip, reply, promise, quiet], ctx({ cap: 5 }, 0));
+    // The check-in still merges into the trip; the promise merges into the reply to the same person.
+    expect(r.selected.map((s) => s.suggestionId)).toEqual([trip.suggestionId, reply.suggestionId]);
+    expect(r.details.get(trip.suggestionId)?.merged.map((m) => m.kind)).toEqual(['fading']);
+    expect(r.details.get(reply.suggestionId)?.merged.map((m) => m.kind)).toEqual(['commitment_due']);
+  });
+
+  it('floor 0.25, never lowered to fill the brief: one good item is a brief of one, none is none', () => {
+    const items = [sc('reply_debt', 0.5, ['a']), sc('fading', 0.24, ['b']), sc('cooling', 0.16, ['c']), sc('dormant', 0.1, ['d'])];
+    expect(rankDetailed(items, ctx({ cap: 5 }, 0)).selected.map((s) => s.personIds[0])).toEqual(['a']);
+    expect(rankDetailed(items.slice(1), ctx({ cap: 5 }, 0)).selected).toEqual([]);
+  });
+
+  it('an item the relevance check called important needs no score floor', () => {
+    const items = [sc('reply_debt', 0.5, ['a']), sc('commitment_due', 0.1, ['b'], { important: true }), sc('fading', 0.1, ['c'])];
+    expect(rankDetailed(items, ctx({ cap: 5 }, 0)).selected.map((s) => s.personIds[0])).toEqual(['a', 'b']);
   });
 
   it('is reproducible for a seed (ties break on the dedupe key)', () => {

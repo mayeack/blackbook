@@ -14,10 +14,10 @@ import type { DueWindow, EvidenceRef, OpenLoop, OpenLoopCounts, OpenLoopList, Pe
 import type { DB } from '../../db/connection';
 import { redact } from '../../ops/redact';
 import { readSetting } from '../../settings/registry';
-import { commitmentPeople, dueMoment, eventPast, followUpIntent, lapseMoment, madeAt, otherIds, type CommitmentRow } from './commitments';
+import { commitmentPeople, dueMoment, eventPast, followUpIntent, madeAt, otherIds, type CommitmentRow } from './commitments';
 import { COMMITMENT } from './constants';
 import { shortDate } from './dates';
-import { debtPriority, type DebtRow } from './replyDebt';
+import { debtPriority, worthSuggesting, type DebtRow } from './replyDebt';
 import { canonical } from './signals';
 import { stakesOf } from './stakes';
 
@@ -219,7 +219,7 @@ function commitmentLoop(db: DB, k: CommitView, chips: Map<string, PersonChip>, t
 // ------------------------------------------------------------------------------------------------- lists
 
 interface Built {
-  replyDebts: { loop: OpenLoop; score: number }[];
+  replyDebts: { loop: OpenLoop; score: number; worth: boolean }[];
   commitments: { loop: OpenLoop; score: number; due: number; low: boolean }[];
   waitingOn: { loop: OpenLoop; score: number; due: number; low: boolean }[];
 }
@@ -236,7 +236,7 @@ function build(db: DB, o: LoopQuery, personId: string | null): Built {
   const replyDebts: Built['replyDebts'] = [];
   for (const d of debts) {
     const loop = debtLoop(d, chips, tz, now);
-    if (loop) replyDebts.push({ loop, score: debtPriority(d, d.tie_strength, d.is_priority === 1, now) });
+    if (loop) replyDebts.push({ loop, score: debtPriority(d, d.tie_strength, d.is_priority === 1, now), worth: worthSuggesting(d, now) });
   }
   replyDebts.sort((a, b) => b.score - a.score || a.loop.since - b.loop.since);
 
@@ -305,14 +305,33 @@ export function openLoopCounts(db: DB, o: LoopQuery = {}): OpenLoopCounts {
   return { replyDebts: b.replyDebts.length, commitments: b.commitments.length, waitingOn: b.waitingOn.length };
 }
 
+/**
+ * Loops the morning's relevance check read and turned down (suggestions/relevance.ts): the chat had run its course, or
+ * the thing is over or doesn't matter. Today's preview leaves them out; the lists keep them to close.
+ */
+function turnedDown(db: DB): Set<string> {
+  const rows = db
+    .prepare(
+      `SELECT coalesce(reply_debt_id, commitment_id) FROM suggestions
+       WHERE kind IN ('reply_debt','commitment_due') AND status = 'candidate'
+         AND json_extract(rank_details, '$.check.keep') = 0 AND json_extract(rank_details, '$.check.by') = 'llm'`,
+    )
+    .pluck()
+    .all() as (string | null)[];
+  return new Set(rows.filter((x): x is string => !!x));
+}
+
 /** Today's strip: counts plus the most pressing few (debts by priority, due promises, gated waiting-on; no low stakes). */
 export function todayOpenLoops(db: DB, o: LoopQuery & { previewLimit?: number } = {}): { counts: OpenLoopCounts; preview: OpenLoop[] } {
   const b = build(db, { remindersOnly: true, ...o }, null);
   const counts = { replyDebts: b.replyDebts.length, commitments: b.commitments.length, waitingOn: b.waitingOn.length };
+  const no = turnedDown(db);
   const all = [
-    ...b.replyDebts.map((x) => ({ loop: x.loop, score: Math.min(1, x.score) })),
+    ...b.replyDebts.filter((x) => x.worth).map((x) => ({ loop: x.loop, score: Math.min(1, x.score) })),
     ...[...b.commitments, ...b.waitingOn].filter((x) => !x.low).map((x) => ({ loop: x.loop, score: x.score })),
-  ].sort((a, b2) => b2.score - a.score || a.loop.since - b2.loop.since);
+  ]
+    .filter((x) => !no.has(x.loop.id))
+    .sort((a, b2) => b2.score - a.score || a.loop.since - b2.loop.since);
   return { counts, preview: all.slice(0, Math.max(0, o.previewLimit ?? 5)).map((x) => x.loop) };
 }
 
@@ -326,10 +345,4 @@ export function openLoopsByPerson(db: DB, personIds: readonly string[], o: LoopQ
     out.set(pid, [...b.replyDebts, ...b.commitments, ...b.waitingOn].map((x) => x.loop));
   }
   return out;
-}
-
-/** Lapsed commitments still in their "did this happen?" window (natural lapse within the last 7 days). */
-export function recentlyLapsed(db: DB, now: number): CommitmentRow[] {
-  const rows = db.prepare(`SELECT * FROM commitments WHERE status = 'lapsed' AND closed_reason = 'lapsed'`).all() as CommitmentRow[];
-  return rows.filter((k) => now - lapseMoment(k) <= COMMITMENT.lapseAskWindowMs && lapseMoment(k) <= now);
 }

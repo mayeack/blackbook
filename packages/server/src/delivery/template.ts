@@ -159,7 +159,8 @@ export function templateCopy(item: SelectedItem, ctx: TemplateContext): ItemCopy
         body = due ? (past ? `You meant to do it by ${due}.` : `You wanted to do it ${due}.`) : null;
       } else if (shared) {
         headline = what ? `Your plan with ${who}: ${what}` : `Follow up on your plans with ${who}`;
-        body = due ? (past ? `That was planned for ${due}. Did it happen?` : `It's planned for ${due}.`) : null;
+        // Never "did it happen?": a plan whose day has passed is over (the generators don't suggest one).
+        body = due ? (past ? `That was planned for ${due}.` : `It's planned for ${due}.`) : null;
       } else if (owner === 'them') {
         headline = what ? (verbLed ? `${who} said they'd ${what}` : `${who} owes you: ${what}`) : `${who} owes you an update`;
         body = due && !past ? `It's due ${due}.` : `${endSentence(`Maybe check in with ${first}`)}${due ? ` It was due ${due}.` : ''}`;

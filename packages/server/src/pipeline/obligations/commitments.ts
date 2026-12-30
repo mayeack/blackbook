@@ -2,7 +2,7 @@
  * Commitments (intelligence §5): promises made in conversations, kept as journaled rows with a lifecycle
  *   open → due (due end passed; vague / undated ones 21 days after they were made)
  *        → done / cancelled (the extraction says so, or the user) | auto_closed (a signal says it happened)
- *        | lapsed (30 days past the due end with no signal; asked once "did this happen?", then archived)
+ *        | lapsed (30 days past the due end with no signal: archived, never brought up again)
  *
  * Writers:
  *   upsertCommitmentFromExtraction(t, input)   THE extraction hook, inside the window's journal batch:
@@ -86,6 +86,8 @@ export const lapseMoment = (c: Parameters<typeof dueMoment>[0]): number => dueMo
 
 /** Kinds that are a follow-up someone said they'd do: send, call, intro, reply later, a favor. */
 const FOLLOW_UP_KINDS = new Set(['send', 'call', 'intro', 'reply_later', 'favor']);
+/** Of those, the ones that are a plan when both of you are in on it ("call Friday", "move the couch on Sunday"). */
+const SHARED_PLAN_KINDS = new Set(['call', 'favor']);
 /** An "other" commitment worded as a follow-up ("text her the address", "pay back the tickets"). */
 const FOLLOW_UP_WHAT =
   /^(?:send|call|text|email|e-mail|introduce|intro|pay|return|share|follow up|reply|write|ask|tell|let \S+ know|check in|lend|mail|post|schedule|invite|connect|book|order|buy|get back)\b/i;
@@ -93,10 +95,13 @@ const FOLLOW_UP_WHAT =
 /**
  * A documented intent to follow up: a reminder the owner set by text, or a promise to do something (send, call,
  * intro, reply later, a favor, or an "other" worded that way). A plan to meet or a thing tied to an event
- * ("Halloween party at mine", "bring tomatoes") is not: once its time has passed there is nothing left to do.
+ * ("Halloween party at mine", "bring tomatoes") is not, and neither is a call or a favor you two arranged together:
+ * once its time has passed there is nothing left to do.
  */
-export function followUpIntent(k: Pick<CommitmentRow, 'kind' | 'what' | 'origin'>): boolean {
-  return k.origin === 'command' || FOLLOW_UP_KINDS.has(k.kind) || (k.kind === 'other' && FOLLOW_UP_WHAT.test(k.what.trim()));
+export function followUpIntent(k: Pick<CommitmentRow, 'kind' | 'what' | 'origin' | 'owner'>): boolean {
+  if (k.origin === 'command') return true;
+  if (k.owner === 'both' && SHARED_PLAN_KINDS.has(k.kind)) return false;
+  return FOLLOW_UP_KINDS.has(k.kind) || (k.kind === 'other' && FOLLOW_UP_WHAT.test(k.what.trim()));
 }
 
 /**
@@ -135,10 +140,10 @@ export function followUpPeople(db: DB, personIds: readonly string[], from: numbe
   if (!wanted.size) return out;
   const rows = db
     .prepare(
-      `SELECT person_id, other_person_ids, kind, what, origin FROM commitments
+      `SELECT person_id, other_person_ids, kind, what, origin, owner FROM commitments
        WHERE status IN (SELECT value FROM json_each(?)) AND coalesce(made_at, created_at) BETWEEN ? AND ?`,
     )
-    .all(JSON.stringify(LIVE_COMMITMENT), from, to) as Pick<CommitmentRow, 'person_id' | 'other_person_ids' | 'kind' | 'what' | 'origin'>[];
+    .all(JSON.stringify(LIVE_COMMITMENT), from, to) as Pick<CommitmentRow, 'person_id' | 'other_person_ids' | 'kind' | 'what' | 'origin' | 'owner'>[];
   for (const k of rows) {
     if (!followUpIntent(k)) continue;
     for (const p of commitmentPeople(db, k)) if (wanted.has(p)) out.add(p);

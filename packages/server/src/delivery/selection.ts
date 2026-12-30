@@ -29,6 +29,7 @@ import type { DB } from '../db/connection';
 import { ownerNames } from '../identity/ownerNames';
 import { eventInviteStale } from '../intel/eventInvites';
 import { partyInviteStale } from '../intel/invites';
+import { storedCheck } from '../pipeline/suggestions/relevance';
 import { settingTimeZone } from '../settings/registry';
 import { templateCopy, type ItemCopy } from './template';
 import { briefNames } from './text';
@@ -98,6 +99,8 @@ export interface SelectedItem {
   snoozedUntil: number | null;
   deliveredAt: number | null;
   score: number;
+  /** The one thing to do now, from the relevance check (pipeline/suggestions/relevance.ts); tokenized, for the composer. */
+  nextStep?: string | null;
   /** Copy already stored on the suggestion (a previous compose, or the generator's own). */
   title: string | null;
   body: string | null;
@@ -147,6 +150,7 @@ interface SuggestionRow {
   person_ids?: string | null;
   evidence_ids?: string | null;
   time_critical?: number | null;
+  rank_details?: string | null;
   status: SuggestionStatus;
   snoozed_until: number | null;
   expires_at: number | null;
@@ -315,6 +319,7 @@ function toSelectedItems(db: DB, rows: SuggestionRow[], now?: number): { items: 
       snoozedUntil: r.snoozed_until,
       deliveredAt: r.delivered_at,
       score: r.score,
+      nextStep: storedCheck(r.rank_details)?.step ?? null,
       title: r.title,
       body: r.body,
       openers: strings(parseJson(r.openers)),

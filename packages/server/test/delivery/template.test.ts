@@ -46,7 +46,7 @@ describe('template copy', () => {
     expect(copyOf(commitment(w.ava, 'both', 'meet', 'send-off dinner', later))).toMatchObject({ headline: 'Your plan with Ava Q.: send-off dinner', body: "It's planned for Sat." });
     expect(copyOf(commitment(w.ben, 'me', 'other', 'coffee at the usual place', before))).toMatchObject({
       headline: 'Your plan with Ben O.: coffee at the usual place',
-      body: 'That was planned for Oct 12. Did it happen?',
+      body: 'That was planned for Oct 12.',
     });
     // Someone else's promise that isn't due yet isn't "was due".
     expect(copyOf(commitment(w.cleo, 'them', 'send', 'send the photos', later))).toMatchObject({ headline: "Cleo M. said they'd send the photos", body: "It's due Sat." });
