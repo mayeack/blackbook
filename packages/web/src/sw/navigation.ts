@@ -28,10 +28,13 @@ export const isAccessPath = (pathname: string) => pathname.startsWith('/cdn-cgi/
  */
 export const isTicketRedirect = (pathname: string) => pathname.startsWith('/go/');
 
+/** The splash page and the access code page (packages/gate) share this host but aren't the app: never its shell. */
+export const isGatePath = (pathname: string) => pathname === '/' || pathname.startsWith('/_gate/');
+
 /** Same-origin page navigations the worker answers (never API calls, health, Access endpoints or ticket redirects). */
 export function shouldHandle(url: URL, origin: string, mode: string, method: string): boolean {
   if (mode !== 'navigate' || method !== 'GET' || url.origin !== origin) return false;
-  return !url.pathname.startsWith('/api/') && url.pathname !== '/healthz' && !isAccessPath(url.pathname) && !isTicketRedirect(url.pathname);
+  return !url.pathname.startsWith('/api/') && url.pathname !== '/healthz' && !isAccessPath(url.pathname) && !isTicketRedirect(url.pathname) && !isGatePath(url.pathname);
 }
 
 export const signedOut = (res: Response) =>

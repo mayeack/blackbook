@@ -82,6 +82,8 @@ describe('service worker navigations', () => {
     expect(shouldHandle(u('/healthz'), o, 'navigate', 'GET')).toBe(false);
     expect(shouldHandle(u('/go/Abc123xyz9'), o, 'navigate', 'GET')).toBe(false); // event-picks ticket redirect
     expect(shouldHandle(u('/cdn-cgi/access/logout'), o, 'navigate', 'GET')).toBe(false);
+    expect(shouldHandle(u('/'), o, 'navigate', 'GET')).toBe(false); // the splash page (packages/gate)
+    expect(shouldHandle(u('/_gate/open/itinerary'), o, 'navigate', 'GET')).toBe(false);
     expect(shouldHandle(u('/people'), o, 'cors', 'GET')).toBe(false);
     expect(shouldHandle(u('/people'), o, 'navigate', 'POST')).toBe(false);
     expect(shouldHandle(new URL('https://other.example.com/'), o, 'navigate', 'GET')).toBe(false);

@@ -1,8 +1,9 @@
 #!/bin/bash
-# Runs the yeackbot server as a macOS LaunchAgent (com.yeackbot.server): it starts at login and launchd restarts
-# it if it ever stops. Plain node on the prebuilt bundle (no npm or tsx at runtime). The plist comes from
-# deploy/com.yeackbot.server.plist with REPO_PATH filled in. Production runs from a stable checkout
-# (e.g. ~/Blackbook on main), never from .claude/worktrees/…: cleaning up a worktree would delete production.
+# Runs the yeackbot server (com.yeackbot.server) as a macOS LaunchAgent, or with "gate" as the second word the gate in
+# front of it (com.yeackbot.gate, packages/gate). It starts at login and launchd restarts it if it ever stops. Plain
+# node on the prebuilt bundle (no npm or tsx at runtime). The plist comes from deploy/<label>.plist with REPO_PATH
+# filled in. Production runs from a stable checkout (e.g. ~/Blackbook on main), never from .claude/worktrees/…:
+# cleaning up a worktree would delete production.
 #
 #   bash scripts/service.sh install    test, build, write the LaunchAgent and start it
 #   bash scripts/service.sh restart    test, build, then restart (use after changing the code)
@@ -11,16 +12,22 @@
 #   bash scripts/service.sh stop       stop until the next start or login
 #   bash scripts/service.sh status     launchd state and a health check
 #   bash scripts/service.sh uninstall  stop and remove the LaunchAgent
+#   … gate                             any of the above for the gate, e.g. "service.sh restart gate"
 set -euo pipefail
 
-LABEL="com.yeackbot.server"
+case "${2:-server}" in
+  server) APP="server" ;;
+  gate) APP="gate" ;;
+  *) printf 'service: unknown service %s (server or gate)\n' "$2" >&2; exit 2 ;;
+esac
+LABEL="com.yeackbot.$APP"
 # Physical path (-P): a symlink to a worktree must not slip past require_stable_checkout.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 TEMPLATE="$ROOT/deploy/$LABEL.plist"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 DOMAIN="gui/$(id -u)"
 NODE="/opt/homebrew/bin/node"
-BUNDLE="$ROOT/packages/server/dist/index.js"
+BUNDLE="$ROOT/packages/$APP/dist/index.js"
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'service: %s\n' "$*" >&2; exit 1; }
@@ -31,7 +38,7 @@ env_port() {
   [ -f "$ROOT/.env" ] && p="$(sed -n 's/^[[:space:]]*PORT[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$ROOT/.env" | tail -n1)"
   printf '%s' "${p:-4320}"
 }
-PORT="$(env_port)"
+if [ "$APP" = gate ]; then PORT=4350; else PORT="$(env_port)"; fi
 URL="http://127.0.0.1:$PORT"
 
 # Refuses to run production from a disposable worktree: any linked git worktree (its git dir differs from the
@@ -104,7 +111,7 @@ wait_healthy() {
     fi
     sleep 0.5
   done
-  die "no answer at $URL/healthz within 20s. Logs: ~/Library/Application Support/Yeackbot/logs; or stop the service and run \"NODE_ENV=production node --env-file-if-exists=.env packages/server/dist/index.js\" to see boot errors."
+  die "no answer at $URL/healthz within 20s. Logs: ~/Library/Application Support/Yeackbot/logs; or stop the service and run \"NODE_ENV=production node --env-file-if-exists=.env packages/$APP/dist/index.js\" to see boot errors."
 }
 
 start() {
@@ -175,7 +182,7 @@ case "${1:-}" in
     say "Removed the LaunchAgent."
     ;;
   *)
-    sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
     exit 2
     ;;
 esac

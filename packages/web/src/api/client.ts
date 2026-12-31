@@ -2,7 +2,7 @@
  * API client: relative URLs only (same origin, no CORS). Mutations send JSON plus `X-YB: 1` (the server's CSRF
  * check). Requests never follow redirects: behind Cloudflare Access an expired session answers with a redirect
  * to the login page (or Access's own HTML), which a fetch can't complete, so the client does a top-level
- * navigation to "/" and Access signs the user in again.
+ * navigation to /today and Access signs the user in again ("/" is the splash page, outside Access).
  */
 import type { ApiError as ApiErrorBody } from '@yb/shared';
 
@@ -38,7 +38,7 @@ export function isAccessBounce(res: Response): boolean {
 
 export interface ClientEnv {
   fetch: (input: string, init: RequestInit) => Promise<Response>;
-  /** Top-level navigation to "/" so Access can sign the user in again. */
+  /** Top-level navigation to /today so Access can sign the user in again. */
   relogin: () => void;
 }
 
@@ -105,7 +105,7 @@ interface KeyValueStore {
 }
 
 /**
- * Navigates to "/" at most once per 30 s (per tab), so a misconfigured Access app can't reload-loop the page.
+ * Navigates to /today at most once per 30 s (per tab), so a misconfigured Access app can't reload-loop the page.
  * Returns whether it navigated.
  */
 export function reloginOnce(nav: { assign(url: string): void }, store: KeyValueStore | null, now = Date.now()): boolean {
@@ -116,7 +116,7 @@ export function reloginOnce(nav: { assign(url: string): void }, store: KeyValueS
   } catch {
     // storage blocked (private mode): navigate anyway
   }
-  nav.assign('/');
+  nav.assign('/today');
   return true;
 }
 

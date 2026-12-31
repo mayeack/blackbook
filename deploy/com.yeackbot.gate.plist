@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The gate in front of yeackbot.com and its apps (http://127.0.0.1:4350, packages/gate). TEMPLATE: scripts/service.sh
+  replaces REPO_PATH with the stable checkout (never a .claude/worktrees path) and writes the result to
+  ~/Library/LaunchAgents. No logs: Proper Thought promises its visitors that nothing is written to disk.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.yeackbot.gate</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/opt/homebrew/bin/node</string>
+        <string>--enable-source-maps</string>
+        <string>REPO_PATH/packages/gate/dist/index.js</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>REPO_PATH</string>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>ThrottleInterval</key>
+    <integer>10</integer>
+    <key>StandardOutPath</key>
+    <string>/dev/null</string>
+    <key>StandardErrorPath</key>
+    <string>/dev/null</string>
+</dict>
+</plist>
