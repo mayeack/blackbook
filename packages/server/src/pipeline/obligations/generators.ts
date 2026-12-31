@@ -3,23 +3,23 @@
  * pipeline/suggestions/registry.ts. Pure readers over the live loops (the hourly passes keep them fresh):
  *
  *   reply_debt      one per person (their most pressing open debt); base = normalized priority
- *                   urg · (0.3 + 0.7·T/100 + 0.3·priority) · age_w, clamped to [0, 1]; expires 30 days after it
- *                   was asked.
+ *                   urg · (0.3 + 0.7·T/100 + 0.3·priority) · age_w, clamped to [0, 1]; never a low-urgency one
+ *                   (banter) or one older than 14 days (replyDebt.ts worthSuggesting); expires then.
  *   commitment_due  due commitments and open ones due within 24 h; base (0.6 + 0.4·[owner me/both]) × stakes
  *                   (high 1, normal 0.8; a low-stakes promise like "bring tomatoes" is never a candidate);
  *                   owner = them ("waiting on") only for priority people or T ≥ 60, at × 0.5. Expires when it
- *                   would lapse. A commitment that lapsed in the last 7 days is asked about once ("did this
- *                   happen?", subject `lapsed:<id>`, base 0.4 × stakes) unless that question was already delivered.
- *                   A plan or event whose time has passed is never brought up again (no "did it happen?")
- *                   unless it carries a documented intent to follow up (followUpIntent).
+ *                   would lapse. Nothing that lapsed, and no plan or event whose time has passed, is ever brought
+ *                   up again (no "did it happen?") unless it carries a documented intent to follow up
+ *                   (followUpIntent).
+ * These only say what is on record; whether it still matters is the relevance check's call (suggestions/relevance.ts).
  * Persons are canonical and visible; sensitive commitments are flagged (never shown in iMessage or push).
  */
 import type { DB } from '../../db/connection';
 import type { Candidate, CandidateGenerator, GeneratorContext, WildcardSource } from '../suggestions/types';
 import { commitmentPeople, dueMoment, eventPast, followUpIntent, lapseMoment, madeAt, type CommitmentRow } from './commitments';
 import { COMMITMENT, DAY, HOUR, REPLY_DEBT } from './constants';
-import { recentlyLapsed, waitingOnSurfaces } from './loops';
-import { debtPriority, type DebtRow } from './replyDebt';
+import { waitingOnSurfaces } from './loops';
+import { debtPriority, worthSuggesting, type DebtRow } from './replyDebt';
 import { isVisible } from './signals';
 import { stakesOf } from './stakes';
 
@@ -47,7 +47,7 @@ export function replyDebtCandidates(db: DB, now: number): Candidate[] {
     .all({ now }) as DebtGen[];
   const best = new Map<string, { row: DebtGen; priority: number }>();
   for (const r of rows) {
-    if (now - r.asked_at > REPLY_DEBT.expiryMs) continue;
+    if (!worthSuggesting(r, now)) continue;
     const priority = debtPriority(r, r.tie_strength, r.is_priority === 1, now);
     const cur = best.get(r.pid);
     if (!cur || priority > cur.priority || (priority === cur.priority && r.asked_at < cur.row.asked_at)) best.set(r.pid, { row: r, priority });
@@ -61,7 +61,7 @@ export function replyDebtCandidates(db: DB, now: number): Candidate[] {
       subjectKey: r.id,
       base: clamp01(priority),
       evidenceIds: [`m:${msg}`, `conv:${r.conversation_id}`],
-      expiresAt: r.asked_at + REPLY_DEBT.expiryMs,
+      expiresAt: r.asked_at + REPLY_DEBT.staleAfterMs,
       links: { replyDebtId: r.id },
       payload: {
         question: `m:${msg}`,
@@ -137,38 +137,6 @@ export function commitmentCandidates(db: DB, now: number): Candidate[] {
         madeD: Math.floor((now - madeAt(k)) / DAY),
         stakes,
       },
-    });
-  }
-  // "Did this happen?" — once per lapsed commitment.
-  const asked = db.prepare(`SELECT 1 FROM suggestions WHERE dedupe_key = ? AND delivered_at IS NOT NULL LIMIT 1`).pluck();
-  for (const k of recentlyLapsed(db, now)) {
-    if (!followUpIntent(k)) continue;
-    const stakes = stakesOf(k);
-    if (stakes === 'low') continue;
-    const pid = (db.prepare('SELECT pv.id FROM person_canon pc JOIN person_visible pv ON pv.id = pc.canonical_id WHERE pc.person_id = ?').pluck().get(k.person_id) as
-      | string
-      | undefined) ?? null;
-    if (!pid) continue;
-    const them = k.owner === 'them';
-    if (them) {
-      const s = db.prepare('SELECT p.is_priority, ps.tie_strength FROM people p LEFT JOIN person_stats ps ON ps.person_id = p.id WHERE p.id = ?').get(pid) as {
-        is_priority: number;
-        tie_strength: number | null;
-      };
-      if (!waitingOnSurfaces(s.tie_strength, s.is_priority === 1)) continue;
-    }
-    const subjectKey = `lapsed:${k.id}`;
-    if (asked.get(`commitment_due:${subjectKey}`) !== undefined) continue;
-    out.push({
-      kind: 'commitment_due',
-      personIds: [pid],
-      subjectKey,
-      base: clamp01(0.4 * (them ? COMMITMENT.waitingWeight : 1) * COMMITMENT.stakesWeight[stakes]),
-      evidenceIds: commitmentEvidenceIds(db, k),
-      expiresAt: lapseMoment(k) + COMMITMENT.lapseAskWindowMs,
-      sensitive: k.sensitive === 1,
-      links: { commitmentId: k.id },
-      payload: { commitment: `K${k.id}`, owner: k.owner, commitmentKind: k.kind, lapsed: true, question: 'did_this_happen', waitingOn: them, stakes },
     });
   }
   return out;

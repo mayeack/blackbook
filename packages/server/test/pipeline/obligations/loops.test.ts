@@ -22,6 +22,7 @@ import {
   upsertCommitmentFromExtraction,
   type ExtractedCommitmentInput,
 } from '../../../src/pipeline/obligations';
+import { followUpIntent } from '../../../src/pipeline/obligations/commitments';
 import { allGenerators } from '../../../src/pipeline/suggestions/registry';
 import type { JobContext } from '../../../src/scheduler/scheduler';
 import { AGENT_TIMES } from '../../../src/scheduler/timetable';
@@ -184,7 +185,7 @@ describe('generators', () => {
     expect(c[0]!.evidenceIds[0]).toMatch(/^m:\d+$/);
   });
 
-  it('commitment_due: due ones at 0.8 (normal stakes), gated waiting-on at 0.3, and "did this happen?" once after a lapse', () => {
+  it('commitment_due: due ones at 0.8 (normal stakes), gated waiting-on at 0.3; a lapsed one is never brought up', () => {
     const { w, mine, kitOwes, kit } = scene();
     const c = commitmentCandidates(w.db, NOW);
     // "Send the photos" is normal stakes (× 0.8); Kit's "Book the court" is a booking, high (× 1).
@@ -196,22 +197,17 @@ describe('generators', () => {
     );
     expect(c).toHaveLength(2);
     expect(c.find((x) => x.subjectKey === kitOwes)!.personIds).toEqual([kit.id]);
-    // 30 days past due: lapsed, asked once.
+    // 30 days past due: lapsed, and never brought up again.
     const later = Date.UTC(2026, 9, 14) + 30 * DAY;
     runCommitments(w.db, { now: later });
-    const asks = commitmentCandidates(w.db, later).filter((x) => x.payload.lapsed);
-    expect(asks.map((x) => x.subjectKey)).toEqual(expect.arrayContaining([`lapsed:${mine}`]));
-    w.db.prepare(
-      `INSERT INTO suggestions (id, kind, commitment_id, dedupe_key, score, signals, status, delivered_at, created_at, updated_at)
-       VALUES (?, 'commitment_due', ?, ?, 0.4, '{}', 'delivered', ?, ?, ?)`,
-    ).run(uuidv7(), mine, `commitment_due:lapsed:${mine}`, later, later, later);
-    expect(commitmentCandidates(w.db, later).some((x) => x.subjectKey === `lapsed:${mine}`)).toBe(false);
-    expect(commitmentCandidates(w.db, later + 8 * DAY).some((x) => x.payload.lapsed)).toBe(false);
+    expect(w.db.prepare('SELECT status FROM commitments WHERE id = ?').pluck().get(mine)).toBe('lapsed');
+    expect(commitmentCandidates(w.db, later).map((x) => x.subjectKey)).not.toContain(mine);
+    expect(commitmentCandidates(w.db, later).some((x) => x.subjectKey.startsWith('lapsed:'))).toBe(false);
   });
 });
 
 describe('stakes (owner: "Focus on important things. Bringing tomatoes isn\'t important")', () => {
-  it('a low-stakes promise is never a digest candidate, not even "did this happen?"; high ones rank above normal ones', () => {
+  it('a low-stakes promise is never a digest candidate; high ones rank above normal ones', () => {
     const w = world();
     const ava = w.person('Ava', { tie: 70 });
     const adm = w.dm(ava.identity);
@@ -225,14 +221,6 @@ describe('stakes (owner: "Focus on important things. Bringing tomatoes isn\'t im
     const c = commitmentCandidates(w.db, NOW);
     expect(Object.fromEntries(c.map((x) => [x.subjectKey, [x.base, x.payload.stakes]]))).toEqual({ [rent]: [1, 'high'], [photos]: [0.8, 'normal'] });
     expect(c.some((x) => x.subjectKey === tomatoes || x.subjectKey === broom)).toBe(false);
-    const later = Date.UTC(2026, 9, 14) + 30 * DAY;
-    runCommitments(w.db, { now: later });
-    expect(
-      commitmentCandidates(w.db, later)
-        .filter((x) => x.payload.lapsed)
-        .map((x) => [x.subjectKey, Math.round(x.base * 100) / 100]),
-    ).toEqual(expect.arrayContaining([[`lapsed:${rent}`, 0.4], [`lapsed:${photos}`, 0.32]]));
-    expect(commitmentCandidates(w.db, later).some((x) => x.subjectKey === `lapsed:${tomatoes}` || x.subjectKey === `lapsed:${broom}`)).toBe(false);
   });
 
   it("Today's preview leaves low-stakes promises out; the lists keep them, after the rest", () => {
@@ -278,14 +266,23 @@ describe('past plans and events', () => {
     expect(keys).not.toContain(tomatoes);
   });
 
-  it('a past plan is never asked "did this happen?"; a lapsed promise still is', () => {
-    const { w, party, mine } = pastScene();
-    // The party (Oct 7) and the photos (Oct 13) both lapsed within the last week.
+  it('nothing that lapsed is asked about: "did this happen?" is gone', () => {
+    const { w } = pastScene();
     const later = Date.UTC(2026, 9, 13) + 31 * DAY;
     runCommitments(w.db, { now: later });
-    const asks = commitmentCandidates(w.db, later).filter((x) => x.payload.lapsed).map((x) => x.subjectKey);
-    expect(asks).toContain(`lapsed:${mine}`);
-    expect(asks).not.toContain(`lapsed:${party}`);
+    expect(commitmentCandidates(w.db, later).filter((x) => x.payload.lapsed || x.subjectKey.startsWith('lapsed:'))).toEqual([]);
+  });
+
+  it('a call or a favor you two arranged is a plan: over once its day is, unless a follow-up was set or promised', () => {
+    const k = (kind: string, owner: 'me' | 'them' | 'both', what = 'carry the couch up', origin = 'extraction') => followUpIntent({ kind, owner, what, origin } as Parameters<typeof followUpIntent>[0]);
+    expect([k('favor', 'both'), k('call', 'both')]).toEqual([false, false]);
+    expect([k('favor', 'me'), k('call', 'me'), k('send', 'both'), k('intro', 'both'), k('favor', 'both', 'carry the couch up', 'command')]).toEqual([true, true, true, true, true]);
+    const w = world();
+    const ava = w.person('Ava', { tie: 70 });
+    const due = { kind: 'date' as const, start: '2026-10-09', end: null };
+    const couch = promise(w, ava.id, w.dm(ava.identity), { kind: 'favor', owner: 'BOTH', what: 'carry the couch up', stakes: 'normal', due, text: 'couch on friday?' });
+    runCommitments(w.db, { now: NOW });
+    expect(commitmentCandidates(w.db, NOW).map((c) => c.subjectKey)).not.toContain(couch);
   });
 
   it('Today’s strip and pre-event briefs leave past plans out; the person page keeps them to close', () => {

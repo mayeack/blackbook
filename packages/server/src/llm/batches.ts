@@ -64,7 +64,7 @@ export const ROUTE_OF_KIND: Readonly<Record<LlmKind, LlmRoute>> = {
   calendar: 'adjudicate',
   digest: 'digest_compose',
   command: 'draft_openers',
-  brief: 'digest_compose',
+  brief: 'suggestion_check',
   ask: 'ask_web',
   ticket: 'ticket_parse',
   events: 'events_search',

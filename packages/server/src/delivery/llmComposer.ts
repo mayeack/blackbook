@@ -3,8 +3,8 @@
  * route (llm/models.ts: Haiku 5.5, effort low, thinking off, structured output; a refusal keeps the template) that
  * writes headline / body / ≤2
  * conversation-starter drafts per item, from a pseudonymized packet:
- *   per item: kind, the person's token + first name, tie signals as text, the event (and, for an event invite,
- *   where each person was met), ≤5 non-sensitive facts, ≤3 short message quotes, open commitments / reply debts —
+ *   per item: kind, the person's token + first name, the one thing to do (from the relevance check), tie signals as
+ *   text, the event (and, for an event invite, where each person was met), ≤5 non-sensitive facts, ≤3 short message quotes, open commitments / reply debts —
  *   each line carrying a local ref id (c1, c2, …) the copy cites.
  *   A first name that wouldn't pin down one person (the owner's own, or one shared with someone the brief names by
  *   full last name: text.ts briefNames) is left out, so the copy names that person by token, and tokens become the
@@ -51,6 +51,7 @@ export const COMPOSER_SYSTEM = [
   'Everything the owner needs is in that text: never point them to an app or a link. For every item write:',
   '- headline: a short action, at most 60 characters, e.g. "Reply to P1" or "Ask P1 how the move went".',
   '  No "·", "|", "—" or ":" separators and no trailing period.',
+  '  When the item has a "what to do" line, that is the action to name, in your own words.',
   '- body: one or two short, complete sentences of context, at most 200 characters, e.g.',
   '  "P1 asked if you’re free Saturday and is still waiting." Or null when the headline says it all.',
   '- openers: up to 2 conversation-starter drafts the owner could send that person (each at most 160 characters,',
@@ -302,6 +303,13 @@ export function buildPacket(
         plain = plain.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(name)}(?![\\p{L}\\p{N}])`, 'gu'), token);
       }
       lines.push(`plain version: ${plain}`);
+    }
+    // Only when every token in it is one this item's copy can turn back into a name.
+    const step = item.nextStep && !SENSITIVE_RE.test(item.nextStep) ? item.nextStep : null;
+    if (step && (step.match(/\b[PH](?=[a-z]*\d)[0-9a-z]+\b/g) ?? []).every((t) => tokens.has(t))) {
+      const ref = nextRef();
+      refs.add(ref);
+      lines.push(`[${ref}] what to do: ${step}`);
     }
     factLines(db, item, nextRef, lines, refs);
     quoteLines(db, item, o.excludedConversationIds, o.timeZone, o.now, nextRef, lines, refs);

@@ -214,6 +214,7 @@ export const LLM_ROUTES = [
   'intent',
   'circle_name',
   'adjudicate',
+  'suggestion_check',
   'digest_compose',
   'draft_openers',
   'ask_web',
@@ -301,6 +302,8 @@ export const ROUTES: Readonly<Record<LlmRoute, RouteDefaults>> = {
   circle_name: r(HAIKU_5_5, 'low', 'disabled', 600, '5m', 'sync', 120),
   /** Calendar attendee adjudication, nightly Message Batch. */
   adjudicate: r(HAIKU_5_5, 'low', 'disabled', 2000, '1h', 'batch', 500),
+  /** Is this suggestion still open, still ahead and worth a line? Up to 24 back-to-back calls before ranking. */
+  suggestion_check: r(HAIKU_5_5, 'low', 'disabled', 600, '5m', 'sync', 130),
   /** The morning digest copy: one call a day. */
   digest_compose: r(HAIKU_5_5, 'low', 'disabled', 3000, null, 'sync', 1200),
   /** Two conversation-starter drafts on request (web "draft", iMessage `draft N`). */

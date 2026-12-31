@@ -20,6 +20,7 @@ import { NewsletterEvents } from './intel/eventPicks/newsletters';
 import { CircleNameOutput } from './pipeline/circles/naming';
 import { AdjudicationResult } from './pipeline/occasions/packet';
 import { DraftOut } from './pipeline/suggestions/feedback';
+import { SuggestionCheck } from './pipeline/suggestions/relevance';
 
 export interface LlmSchemaEntry {
   /** The zod constant's name (what call sites pass as `schema: <name>`), or the tool set's. */
@@ -37,6 +38,7 @@ export const LLM_SCHEMAS: readonly LlmSchemaEntry[] = [
   { name: 'IntentSchema', route: 'intent', schema: IntentSchema },
   { name: 'CircleNameOutput', route: 'circle_name', schema: CircleNameOutput },
   { name: 'AdjudicationResult', route: 'adjudicate', schema: AdjudicationResult },
+  { name: 'SuggestionCheck', route: 'suggestion_check', schema: SuggestionCheck },
   { name: 'ComposerOutput', route: 'digest_compose', schema: ComposerOutput },
   { name: 'DraftOut', route: 'draft_openers', schema: DraftOut },
   { name: 'DraftSchema', route: 'draft_openers', schema: DraftSchema },

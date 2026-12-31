@@ -4,8 +4,11 @@
  *
  *   1. Time-critical items (pre-event within 36 h, travel within 48 h) are forced in, best first.
  *   2. Greedy by score with diversity: the 2nd item of a kind competes at ×0.6, never more than 2 of one kind.
- *      A candidate about someone already picked is merged into that item (one composite item per person).
- *   3. Floor 0.25; if fewer than 3 items clear it, the floor relaxes to 0.15. Cap = the digest's cap (3–5).
+ *      A candidate about someone already picked is merged into that item (one composite item per person),
+ *      except something they may be waiting on (WAITING_KINDS): that stands on its own next to a party or a trip they
+ *      are only part of.
+ *   3. Floor 0.25, except for an item the relevance check called high importance. The cap (3–5) is a ceiling, never a
+ *      target: a morning with one thing worth doing is a brief with one item, and with none there is no brief.
  *   4. 🎲 wildcard slot: never the day after a wildcard; otherwise with probability ε/(1−ε) (so that, with the
  *      no-two-days-in-a-row rule, the long-run share of digests with a wildcard is ε). The wildcard generator is
  *      drawn uniformly among those with an eligible candidate, then a candidate uniformly within it. It is an
@@ -14,13 +17,12 @@
  */
 import type { SuggestionKind, WildcardGenerator } from '@yb/shared';
 import { pick } from './rng';
-import { SELECTION, suggestionDedupeKey, type RankContext, type RankResult, type Ranker, type ScoredCandidate } from './types';
+import { SELECTION, suggestionDedupeKey, WAITING_KINDS, type RankContext, type RankResult, type Ranker, type ScoredCandidate } from './types';
 
 export interface RankDetail {
   forced: boolean;
   /** ×0.6 diversity penalty applied when it was picked. */
   penalized: boolean;
-  relaxedFloor: boolean;
   /** Candidates about the same person folded into this item. */
   merged: { suggestionId: string; kind: SuggestionKind }[];
   ordinal: number;
@@ -32,7 +34,6 @@ export interface DetailedRankResult extends RankResult {
   wildcardRoll: number;
   /** P(wildcard) used on this digest (0 when not allowed). */
   wildcardChance: number;
-  floorRelaxed: boolean;
   merged: number;
 }
 
@@ -58,12 +59,14 @@ export function rankDetailed(candidates: readonly ScoredCandidate[], ctx: RankCo
   const details = new Map<string, RankDetail>();
   const kindCount = new Map<SuggestionKind, number>();
   const personOwner = new Map<string, string>(); // person id → suggestion id of the item that holds them
+  const soleOwner = new Map<string, string>(); // … of the item that is about just them (not a party or trip they're at)
   const done = new Set<string>(); // suggestion ids picked or merged
   let merged = 0;
 
   const holderOf = (c: ScoredCandidate): string | null => {
+    const owner = WAITING_KINDS.has(c.kind) ? soleOwner : personOwner;
     for (const p of c.personIds) {
-      const h = personOwner.get(p);
+      const h = owner.get(p);
       if (h) return h;
     }
     return null;
@@ -73,6 +76,8 @@ export function rankDetailed(candidates: readonly ScoredCandidate[], ctx: RankCo
     done.add(c.suggestionId);
     kindCount.set(c.kind, (kindCount.get(c.kind) ?? 0) + 1);
     for (const p of c.personIds) if (!personOwner.has(p)) personOwner.set(p, c.suggestionId);
+    const lead = c.personIds[0];
+    if (lead && (c.personIds.length === 1 || WAITING_KINDS.has(c.kind)) && !soleOwner.has(lead)) soleOwner.set(lead, c.suggestionId);
     details.set(c.suggestionId, { ...d, merged: [], ordinal: 0 });
   };
   const mergeInto = (holder: string, c: ScoredCandidate) => {
@@ -90,42 +95,33 @@ export function rankDetailed(candidates: readonly ScoredCandidate[], ctx: RankCo
       continue;
     }
     if (selected.length >= SELECTION.maxCap) break;
-    take(c, { forced: true, penalized: false, relaxedFloor: false });
+    take(c, { forced: true, penalized: false });
   }
 
-  // 2. greedy with diversity, floor, relaxed floor
-  const greedy = (floor: number, relaxed: boolean) => {
-    while (selected.length < cap) {
-      let best: ScoredCandidate | null = null;
-      let bestAdj = -Infinity;
-      let bestPenalized = false;
-      for (const c of regular) {
-        if (done.has(c.suggestionId)) continue;
-        const n = kindCount.get(c.kind) ?? 0;
-        if (n >= SELECTION.maxPerKind) continue;
-        const adj = c.score * (n >= 1 ? SELECTION.sameKindPenalty : 1);
-        if (adj < floor) continue;
-        if (adj > bestAdj) {
-          best = c;
-          bestAdj = adj;
-          bestPenalized = n >= 1;
-        }
+  // 2. greedy with diversity and the floor
+  while (selected.length < cap) {
+    let best: ScoredCandidate | null = null;
+    let bestAdj = -Infinity;
+    let bestPenalized = false;
+    for (const c of regular) {
+      if (done.has(c.suggestionId)) continue;
+      const n = kindCount.get(c.kind) ?? 0;
+      if (n >= SELECTION.maxPerKind) continue;
+      const adj = c.score * (n >= 1 ? SELECTION.sameKindPenalty : 1);
+      if (adj < SELECTION.floor && !c.important) continue;
+      if (adj > bestAdj) {
+        best = c;
+        bestAdj = adj;
+        bestPenalized = n >= 1;
       }
-      if (!best) return;
-      const holder = holderOf(best);
-      if (holder) {
-        mergeInto(holder, best);
-        continue;
-      }
-      take(best, { forced: false, penalized: bestPenalized, relaxedFloor: relaxed });
     }
-  };
-  greedy(SELECTION.floor, false);
-  let floorRelaxed = false;
-  if (selected.length < SELECTION.minCap) {
-    const before = selected.length;
-    greedy(SELECTION.relaxedFloor, true);
-    floorRelaxed = selected.length > before;
+    if (!best) break;
+    const holder = holderOf(best);
+    if (holder) {
+      mergeInto(holder, best);
+      continue;
+    }
+    take(best, { forced: false, penalized: bestPenalized });
   }
 
   // 3. wildcard
@@ -151,11 +147,11 @@ export function rankDetailed(candidates: readonly ScoredCandidate[], ctx: RankCo
           if (dropped) {
             details.delete(dropped.suggestionId);
             done.delete(dropped.suggestionId);
-            for (const [p, h] of personOwner) if (h === dropped.suggestionId) personOwner.delete(p);
+            for (const owners of [personOwner, soleOwner]) for (const [p, h] of owners) if (h === dropped.suggestionId) owners.delete(p);
           }
         } else wildcard = null; // five forced items: no room
       }
-      if (wildcard) take(wildcard, { forced: false, penalized: false, relaxedFloor: false });
+      if (wildcard) take(wildcard, { forced: false, penalized: false });
     }
   }
 
@@ -173,7 +169,6 @@ export function rankDetailed(candidates: readonly ScoredCandidate[], ctx: RankCo
     wildcardAllowed,
     wildcardRoll: roll,
     wildcardChance: chance,
-    floorRelaxed,
     merged,
   };
 }

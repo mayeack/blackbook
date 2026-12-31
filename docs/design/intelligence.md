@@ -448,8 +448,10 @@ Original assumptions: 28 tokens per compact message, 75% kept after triage, abou
 
 **Auto-close** (journaled with a reason): any outbound from me to them after the debt message on any channel; a logged interaction or event together; their newer message classified `no_reply_needed`; a `done N` command; or expiry after 30 days (state `dropped`).
 
+**Suggested** (brief, Today's preview) only while it is not `low` urgency (banter) and at most 14 days old; after that it stays on the lists until it expires.
+
 ### Commitments
-- **Lifecycle:** `open` → `due` (`due.end` passed, or vague after msg_ts+21d) → `done` / `cancelled` / `lapsed` (due.end+30d with no signal; asked once as "did this happen?", then archived).
+- **Lifecycle:** `open` → `due` (`due.end` passed, or vague after msg_ts+21d) → `done` / `cancelled` / `lapsed` (due.end+30d with no signal: archived, never brought up again).
 - **Auto-close:**
   1. a later window with `status done|cancelled` and `closes=K…`;
   2. for `meet`/`plan`/`call`: a Partiful co-attendance, a calendar event whose title or attendees match the counterpart, a `log:` interaction, or a call in [msg_ts, due.end+7d];
@@ -461,7 +463,7 @@ Original assumptions: 28 tokens per compact message, 75% kept after triage, abou
   counting on), `low` (small logistics around a plan: bring food or drinks, what to wear, when to arrive, what to
   order, an errand) or `normal`; a repeat only raises it. Rows from before the label are guessed from the
   description (`pipeline/obligations/stakes.ts`). Low-stakes promises stay on the person page, in event briefs and
-  in Ask, and are listed last on Today, but never take a digest slot, Today's preview or a "did this happen?" ask.
+  in Ask, and are listed last on Today, but never take a digest slot or Today's preview.
 
 ### Candidate generators → ranker (nightly)
 Each generator emits `{kind, persons[], subject_key, base∈[0,1], evidence_ids[], expires_at}`.
@@ -483,10 +485,18 @@ Each generator emits `{kind, persons[], subject_key, base∈[0,1], evidence_ids[
 
 **Score:** `s = base · w_kind · fb_kind · (1 + 0.3·priority) · (1 + 0.3·party) · fatigue_p · depri_p`, where `fatigue_p = 0.5` if the person appeared in any digest in the last 3 days, `party = 1` for a pre-event brief, event follow-up, party invite or intro about someone in the Party invites circle (the owner's standing "prioritize inviting X to parties" texts; the same people lead the event brief and follow-up lists), and `depri_p = 0.35` (with `priority = 0`) for someone in the Deprioritized circle ("deprioritize X" by text). Someone in the Don't suggest circle ("stop suggesting X") is never eligible (§6 social intents).
 
+**Relevance check** (owner, 2026-12-28: "Just because I haven't responded to the last message, doesn't mean it is a good suggestion"; `pipeline/suggestions/relevance.ts`), between scoring and selection:
+- Route `suggestion_check` (Haiku 5.5, `effort:"low"`, thinking off): one small sync call per item with the messages around it, everything said since on any channel, my tapbacks and the shared calendar. Answers `{why, still_open, when: ahead|overdue|open_ended|over, importance: high|medium|low, next_step}`.
+- Kept only if something is still open, it isn't over, importance isn't low and there is one concrete next step. An unanswered message or a silence alone is never enough. High importance scores ×1.5 and needs no floor.
+- Read first: `reply_debt`, `commitment_due`, `event_followup`; then ≤8 check-ins, intros and the like; one 🎲 per source. At most 30 calls or 4 minutes. What wasn't read isn't shown, nor offered by `more`.
+- Not asked: `pre_event_brief`, `travel_overlap`, `party_invite`, `event_invite` (dates ahead) and reminders set by text.
+- No key, no budget, a refusal, a sensitive item or an excluded person or chat → strict rules (`ruleCheck`): a confident question from the last 7 days that names no day gone by; a promise with its date ahead, or a high-stakes one of mine still owed. Nothing that rests on silence.
+- The verdict is in `suggestions.rank_details.check`. A "no" rests 14 days (promises and follow-ups 7) unless a new message arrives.
+
 **Selection:**
 1. Time-critical items (pre-event within 36h, travel within 48h) are forced in.
-2. Then greedy picks by s. ×0.6 if the kind already appears twice. A person already chosen gets merged into one composite item.
-3. Floor s ≥0.25. Cap **5** items. If fewer than 3 clear the floor, the floor relaxes to 0.15.
+2. Then greedy picks by s. ×0.6 if the kind already appears twice. A person already chosen gets merged into one composite item, except that a reply, promise or follow-up is never folded into a trip or party they are only part of.
+3. Floor s ≥0.25. Cap **5** items. No padding: the floor never drops, so a brief can have one item, and with none nothing is sent.
 
 **Feedback effects:**
 - dismiss → that (person, kind) cooldown ×4

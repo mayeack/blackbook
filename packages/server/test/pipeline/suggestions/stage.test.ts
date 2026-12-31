@@ -111,12 +111,13 @@ describe('suggestions stage', () => {
 
   it('fatigue halves the score of someone in a digest in the last 3 days', async () => {
     const { db, fading } = world();
-    const twice = fixedGenerator('cooling', () => [
-      { kind: 'cooling', personIds: [fading.id], subjectKey: `${fading.id}-x`, base: 0.9, evidenceIds: [], expiresAt: null, payload: {} },
+    // A high base keeps the halved score above the floor, so it is picked and its rank details are stored.
+    const twice = fixedGenerator('event_followup', () => [
+      { kind: 'event_followup', personIds: [fading.id], subjectKey: `${fading.id}-x`, base: 1, evidenceIds: [], expiresAt: null, payload: {} },
     ]);
     await run(db, T0);
     const r = await run(db, T0 + DAY, { generators: [twice] });
-    const id = db.prepare(`SELECT id FROM suggestions WHERE kind = 'cooling' AND person_id = ?`).pluck().get(fading.id) as string;
+    const id = db.prepare(`SELECT id FROM suggestions WHERE kind = 'event_followup' AND person_id = ?`).pluck().get(fading.id) as string;
     expect(r.selectedIds).toContain(id);
     expect(JSON.parse(suggestionRow(db, id).rank_details as string)).toMatchObject({ fatigue: true });
   });
@@ -145,15 +146,15 @@ describe('suggestions stage', () => {
       db.prepare(`INSERT INTO circles (id, name, kind, signature, status, created_at, updated_at) VALUES (?, ?, 'user', ?, 'active', ?, ?)`).run(`c-${kind}`, kind, `pref:${kind}`, T0, T0);
       db.prepare(`INSERT INTO circle_members (circle_id, person_id, origin, excluded, created_at, updated_at) VALUES (?, ?, 'user', 0, ?, ?)`).run(`c-${kind}`, personId, T0, T0);
     };
-    const followupsOf = (people: { id: string; base: number }[]) =>
+    const followupsOf = (people: { id: string; base: number; timeCritical?: boolean }[]) =>
       fixedGenerator('event_followup', () =>
-        people.map((p) => ({ kind: 'event_followup' as const, personIds: [p.id], subjectKey: `occ:x-${p.id}`, base: p.base, evidenceIds: [], expiresAt: null, payload: {} })),
+        people.map((p) => ({ kind: 'event_followup' as const, personIds: [p.id], subjectKey: `occ:x-${p.id}`, base: p.base, timeCritical: p.timeCritical ?? false, evidenceIds: [], expiresAt: null, payload: {} })),
       );
     const { db, fading, cooling } = world();
     db.prepare('UPDATE people SET is_priority = 1 WHERE id = ?').run(fading.id);
     pref(db, 'deprioritized', fading.id);
-    // A high base keeps the lowered item above the floor, so it is picked and its rank details are stored.
-    const r = await run(db, T0, { generators: [followupsOf([{ id: fading.id, base: 1 }, { id: cooling.id, base: 0.5 }])] });
+    // Lowered this much it no longer clears the floor; time-critical, it is picked anyway and its rank details are stored.
+    const r = await run(db, T0, { generators: [followupsOf([{ id: fading.id, base: 1, timeCritical: true }, { id: cooling.id, base: 0.5 }])] });
     const row = (pid: string) => db.prepare(`SELECT id, score, rank_details FROM suggestions WHERE kind = 'event_followup' AND person_id = ?`).get(pid) as { id: string; score: number; rank_details: string };
     expect(row(fading.id).score / row(cooling.id).score).toBeCloseTo(2 * 0.35);
     expect(JSON.parse(row(fading.id).rank_details)).toMatchObject({ deprioritized: true, priority: false });

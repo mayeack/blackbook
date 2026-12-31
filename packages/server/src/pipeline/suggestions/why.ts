@@ -20,6 +20,7 @@ import type { DB } from '../../db/connection';
 import { notFound } from '../../http/errors';
 import { KIND_LABEL, readArm, type FactorDetail } from './learner';
 import { canonOf, isVisible, PeopleCache, shortName } from './people';
+import { storedCheck } from './relevance';
 import { armsOfRow } from './rewards';
 import { getSuggestion, personIdsOf, type SuggestionRow } from './store';
 import { templateHeadline, whySignals, whySummary, type TextInput } from './text';
@@ -180,7 +181,9 @@ function adjustmentsOf(r: SuggestionRow): WhySignal[] {
   if (d.deprioritized === true) out.push({ label: 'Deprioritized (you asked)', value: `×${SELECTION.deprioritizedFactor}` });
   if (d.penalized === true) out.push({ label: 'Second item of this kind', value: '×0.6' });
   if (d.forced === true) out.push({ label: 'Time-critical', value: 'forced in' });
-  if (d.relaxedFloor === true) out.push({ label: 'Quiet day', value: 'lower bar (0.15)' });
+  if (d.important === true) out.push({ label: 'High importance', value: `×${SELECTION.importantFactor}` });
+  const check = storedCheck(r.rank_details);
+  if (check?.keep && check.by === 'llm' && check.why) out.push({ label: 'Why it made the cut', value: check.why });
   if (Array.isArray(d.merged) && d.merged.length) {
     out.push({ label: 'Also about', value: (d.merged as { kind: SuggestionKind }[]).map((m) => KIND_LABEL[m.kind] ?? m.kind).join(', ') });
   }

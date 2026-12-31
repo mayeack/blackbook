@@ -777,6 +777,9 @@ describe('commands: undo, pause, why, draft, more, help, ask', () => {
     const muted = w.person('Kit', 'Arden');
     w.db.prepare(`INSERT INTO learner_person_state (person_id, muted, updated_at) VALUES (?, 1, ?)`).run(muted, at(0));
     w.suggestion({ personId: muted, kind: 'fading', score: 0.95 });
+    // Nor one the morning's relevance check turned down or didn't get to.
+    const no = w.suggestion({ personId: w.person('Rae', 'Holt'), kind: 'reply_debt', score: 0.9 });
+    w.db.prepare('UPDATE suggestions SET rank_details = ? WHERE id = ?').run(JSON.stringify({ check: { keep: false, by: 'none' } }), no);
     w.say('more', at(1));
     await w.run({ now: at(2) });
     expect(w.lastReply()).toBe(`${BOT_MARKER} 4. Reconnect with Emery V.?\nYou used to be close, but it's been a long time.\n\nReply "done 4", "skip 4", or "more" for another.`);
