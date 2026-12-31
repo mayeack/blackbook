@@ -9,7 +9,7 @@ export default defineConfig({
         test: {
           name: 'node',
           environment: 'node',
-          include: ['packages/shared/test/**/*.test.ts', 'packages/server/test/**/*.test.ts'],
+          include: ['packages/shared/test/**/*.test.ts', 'packages/server/test/**/*.test.ts', 'packages/gate/test/**/*.test.ts'],
           setupFiles: ['packages/server/test/setup.ts'],
           testTimeout: 20_000,
         },

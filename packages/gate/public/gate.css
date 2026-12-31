@@ -1,0 +1,173 @@
+/* The splash page and the access code page. Same tokens as packages/web/src/styles/tokens.css. */
+:root {
+  color-scheme: light dark;
+  --page: #f8f7f3;
+  --raised: #ffffff;
+  --hover: #f1efe8;
+  --text: #12110d;
+  --muted: #6d6a61;
+  --border: rgba(18, 17, 13, 0.12);
+  --border-strong: rgba(18, 17, 13, 0.22);
+  --focus: #9a6f00;
+  --accent: #d9a62a;
+  --accent-hover: #c9961c;
+  --on-accent: #17140c;
+  --danger: #c23b32;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #11110f;
+    --raised: #1b1a17;
+    --hover: #2c2a25;
+    --text: #f6f4ee;
+    --muted: #9c988c;
+    --border: rgba(255, 255, 255, 0.12);
+    --border-strong: rgba(255, 255, 255, 0.24);
+    --focus: #f0c75e;
+    --accent: #e6b53c;
+    --accent-hover: #f0c459;
+    --danger: #ff7a6e;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: max(24px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+  background: var(--page);
+  color: var(--text);
+  font: 15px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+}
+h1 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  text-align: center;
+}
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.splash {
+  width: 100%;
+  max-width: 600px;
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 28px;
+}
+.tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 24px 6px 18px;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  color: inherit;
+  font-weight: 550;
+  text-align: center;
+  text-decoration: none;
+}
+.tile:hover {
+  background: var(--hover);
+  border-color: var(--border-strong);
+}
+.tile img,
+.card img {
+  border-radius: 14px;
+}
+.tile small {
+  margin-top: -10px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+.offline img,
+.dim {
+  opacity: 0.4;
+  filter: grayscale(1);
+}
+@media (max-width: 480px) {
+  .tiles {
+    gap: 8px;
+  }
+  .tile {
+    font-size: 13px;
+  }
+  .tile img {
+    width: 52px;
+    height: 52px;
+    border-radius: 12px;
+  }
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  max-width: 320px;
+}
+form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+/* 16px keeps iOS from zooming into the field. */
+.code,
+button,
+.button {
+  width: 100%;
+  height: 46px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 16px;
+  text-align: center;
+}
+.code {
+  background: var(--raised);
+  color: inherit;
+  border: 1px solid var(--border-strong);
+}
+.code::placeholder {
+  color: var(--muted);
+}
+button,
+.button {
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+button:hover,
+.button:hover {
+  background: var(--accent-hover);
+}
+.error {
+  margin: 0;
+  color: var(--danger);
+  text-align: center;
+}
+.plain {
+  color: var(--muted);
+}

@@ -2115,3 +2115,36 @@ concrete next step. The brief is no longer padded: 0–5 items. "Did it happen?"
 **Edge cases**: overdue money, documents and introductions still show, a missed due date doesn't end them; a reminder set
 by text always shows; with AI off, only recent confident questions, dated plans ahead and high-stakes promises show.
 **Platforms**: server only. Not deployed.
+
+## 2026-12-30 — yeackbot.com splash page with a weekly access code
+
+**Why:** one page with a tile per app (Yeackbot, Itinerary, Proper Thought), behind an access code that changes by itself
+every 7 days and that any Claude session on this Mac can look up. A new service, the gate (`packages/gate`), sits between
+the tunnels and yeackbot.com and Proper Thought: no session, no app. Yeackbot keeps its Cloudflare sign-in on top of the
+code. Itinerary keeps its own code, which doesn't rotate (owner's choice), so it's only a tile here.
+
+### Scenario A — Automated (Claude verified)
+1. `npm run typecheck && npx vitest run && npm run lint:pii` from the repo root.
+2. `packages/gate/test/access.test.ts`: the code holds all week, changes every Monday 11:00 UTC, differs after
+   `rotate`; sessions end with the week; passes work once, for one app, for a minute; damaged state is an error.
+3. `packages/gate/test/server.test.ts`: both gated apps ask for the code (page, or JSON 401 for API calls and files);
+   path tricks get nothing through; wrong-code limits; cross-site forms refused; splash tiles; requests relayed intact
+   and streamed; edge caching off; offline page; Itinerary's hostname isn't served here.
+4. Local run in the browser (gate + empty Yeackbot + live Proper Thought intake page), desktop and 375 px, light and
+   dark: wrong code, right code typed with spaces and a capital, the tiles, code changed while Yeackbot was open → the
+   code page, a stopped app shows "Offline".
+
+### Scenario B — Owner, after deploy
+1. Ask Claude (Remote Control session on this Mac): "what's the yeackbot access code?" **Expected**: four words and
+   when they stop working.
+2. Open yeackbot.com in a private window. **Expected**: the code page, with no Cloudflare sign-in before it (needs the
+   two public path overrides, see packages/gate/README.md). Enter the code → three tiles.
+3. Open Proper Thought. **Expected**: it doesn't ask for the code again.
+4. Open Itinerary. **Expected**: its own code page (30 days per browser); the weekly code doesn't work there.
+5. Open Yeackbot. **Expected**: Cloudflare sign-in, then Today.
+6. The next Monday, open yeackbot.com. **Expected**: the code page; last week's code doesn't work. Itinerary is still
+   signed in.
+
+**Edge cases**: links in the daily brief (yeackbot.com/today) ask for the code once a week, then open the page they
+point to; an app that is down shows "Offline" on its tile; Proper Thought's old link now asks for the code too.
+**Platforms**: web (desktop + phone widths). Not deployed.

@@ -99,7 +99,7 @@ describe('reloginOnce', () => {
     expect(reloginOnce(nav, s, 1_010_000)).toBe(false);
     expect(reloginOnce(nav, s, 1_031_000)).toBe(true);
     expect(nav.assign).toHaveBeenCalledTimes(2);
-    expect(nav.assign).toHaveBeenCalledWith('/');
+    expect(nav.assign).toHaveBeenCalledWith('/today');
   });
 
   it('still navigates when storage is unavailable', () => {

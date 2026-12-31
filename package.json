@@ -14,7 +14,7 @@
     "dev": "npm run dev -w @yb/server",
     "build": "npm run typecheck && npm run build -w @yb/web && node scripts/build-server.mjs",
     "build:server": "node scripts/build-server.mjs",
-    "typecheck": "tsc -p packages/shared && tsc -p packages/server && tsc -p packages/web",
+    "typecheck": "tsc -p packages/shared && tsc -p packages/server && tsc -p packages/gate && tsc -p packages/web",
     "test": "vitest run",
     "test:watch": "vitest",
     "lint:pii": "node scripts/lint-pii.mjs",
@@ -29,7 +29,11 @@
     "service:start": "bash scripts/service.sh start",
     "service:stop": "bash scripts/service.sh stop",
     "service:status": "bash scripts/service.sh status",
-    "service:uninstall": "bash scripts/service.sh uninstall"
+    "service:uninstall": "bash scripts/service.sh uninstall",
+    "gate:install": "bash scripts/service.sh install gate",
+    "gate:restart": "bash scripts/service.sh restart gate",
+    "gate:status": "bash scripts/service.sh status gate",
+    "gate:code": "node packages/gate/dist/cli.js"
   },
   "devDependencies": {
     "@types/node": "^26.6.4",
